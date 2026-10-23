@@ -1,10 +1,12 @@
 package com.example.dailycontrol;
 
 import android.content.Intent;
+import android.content.res.ColorStateList;
 import android.graphics.Color;
 import android.graphics.Paint;
 import android.graphics.drawable.GradientDrawable;
 import android.os.Bundle;
+import android.util.TypedValue;
 import android.view.Gravity;
 import android.view.LayoutInflater;
 import android.view.View;
@@ -22,6 +24,7 @@ import com.example.dailycontrol.data.AppDatabase;
 import com.example.dailycontrol.data.Category;
 import com.example.dailycontrol.data.ColorPair;
 import com.example.dailycontrol.data.Task;
+import com.google.android.material.card.MaterialCardView;
 
 import java.text.SimpleDateFormat;
 import java.util.ArrayList;
@@ -336,17 +339,12 @@ public class DayOverviewFragment extends Fragment {
             tvDateDeadline.setTextColor(ContextCompat.getColor(requireContext(),
                     overdue ? R.color.overdue_red : R.color.gray_medium));
 
-            // Чекбокс слева отображается так же, как для плана (item_deadline его содержит)
+            // Чекбокс слева: по клику задача отмечается/снимается с выполнения.
             ImageView ivCheck = card.findViewById(R.id.ivCheckbox);
-            ivCheck.setVisibility(View.VISIBLE);
             TextView tvDeadlineTitle = card.findViewById(R.id.tvDeadlineTitle);
-            if (task.isCompleted) {
-                ivCheck.setImageResource(R.drawable.ic_check_circle);
-                tvDeadlineTitle.setPaintFlags(tvDeadlineTitle.getPaintFlags() | Paint.STRIKE_THRU_TEXT_FLAG);
-            } else {
-                ivCheck.setImageResource(R.drawable.ic_checkbox_outline);
-            }
+            applyCompletedStyle(card, ivCheck, tvDeadlineTitle, task.isCompleted);
 
+            ivCheck.setOnClickListener(v -> toggleCompletion(task, card, ivCheck, tvDeadlineTitle));
             card.setOnClickListener(v -> openEditTask(task.id));
             return card;
         }
@@ -362,15 +360,82 @@ public class DayOverviewFragment extends Fragment {
         tvCat.setTextColor(data.catColor);
 
         ImageView ivCheck = card.findViewById(R.id.ivCheckbox);
-        if (task.isCompleted) {
-            ivCheck.setImageResource(R.drawable.ic_check_circle);
-            tvTitleTask.setPaintFlags(tvTitleTask.getPaintFlags() | Paint.STRIKE_THRU_TEXT_FLAG);
-        } else {
-            ivCheck.setImageResource(R.drawable.ic_checkbox_outline);
-        }
 
+        // Чекбокс слева: по клику задача отмечается/снимается с выполнения.
+        applyCompletedStyle(card, ivCheck, tvTitleTask, task.isCompleted);
+
+        ivCheck.setOnClickListener(v -> toggleCompletion(task, card, ivCheck, tvTitleTask));
         card.setOnClickListener(v -> openEditTask(task.id));
         return card;
+    }
+
+    // Единое визуальное отображение выполненной задачи для дедлайна и плана:
+    // - кружок ic_checkbox_outline меняется на ic_check_circle;
+    // - фон карточки — ?attr/colorSurfaceVariant;
+    // - цвет текста и кружочка слева — ?attr/colorOnSurfaceVariant.
+    private void applyCompletedStyle(View card, ImageView ivCheck, TextView tvTitle, boolean completed) {
+        // Фон выполненной карточки — ?attr/colorSurfaceVariant, обычной — ?attr/colorSurface
+        if (card instanceof MaterialCardView) {
+            ((MaterialCardView) card).setCardBackgroundColor(
+                    resolveColor(completed ? com.google.android.material.R.attr.colorSurfaceVariant : com.google.android.material.R.attr.colorSurface));
+        }
+
+        if (completed) {
+            ivCheck.setImageResource(R.drawable.ic_check_circle);
+            ivCheck.setImageTintList(ColorStateList.valueOf(resolveColor(com.google.android.material.R.attr.colorOnSurfaceVariant)));
+            tvTitle.setTextColor(resolveColor(com.google.android.material.R.attr.colorOnSurfaceVariant));
+            tvTitle.setPaintFlags(tvTitle.getPaintFlags() | Paint.STRIKE_THRU_TEXT_FLAG);
+        } else {
+            ivCheck.setImageResource(R.drawable.ic_checkbox_outline);
+            ivCheck.setImageTintList(ColorStateList.valueOf(resolveColor(com.google.android.material.R.attr.colorOnSurfaceVariant)));
+            tvTitle.setTextColor(resolveColor(com.google.android.material.R.attr.colorOnSurface));
+            tvTitle.setPaintFlags(tvTitle.getPaintFlags() & ~Paint.STRIKE_THRU_TEXT_FLAG);
+        }
+    }
+
+    // Разрешает цвет по атрибуту текущей темы (значение меняется вместе с темой)
+    private int resolveColor(int attrRes) {
+        TypedValue value = new TypedValue();
+        requireContext().getTheme().resolveAttribute(attrRes, value, true);
+        if (value.resourceId != 0) {
+            return ContextCompat.getColor(requireContext(), value.resourceId);
+        }
+        return value.data;
+    }
+
+    // Переключение отметки «выполнено» по клику на кружок (ФТ-1.1 / ФТ-2.9):
+    // повторный клик снимает отметку о выполнении
+    private void toggleCompletion(Task task, View card, ImageView ivCheck, TextView tvTitle) {
+        ivCheck.setEnabled(false); // защита от двойного тапа до перерисовки
+
+        executor.execute(() -> {
+            long now = System.currentTimeMillis();
+            Calendar today = Calendar.getInstance();
+            today.set(Calendar.HOUR_OF_DAY, 0);
+            today.set(Calendar.MINUTE, 0);
+            today.set(Calendar.SECOND, 0);
+            today.set(Calendar.MILLISECOND, 0);
+
+            if (!task.isCompleted) {
+                // Пометка выполненным: completedDate = текущий день
+                db.taskDao().completeTask(task.id, today.getTimeInMillis());
+            } else {
+                // Снятие отметки выполнения
+                db.taskDao().uncompleteTask(task.id);
+            }
+
+            if (!isAdded()) return;
+            requireActivity().runOnUiThread(() -> {
+                if (!isAdded()) return;
+                // Обновляем локальную копию и внешний вид карточки сразу
+                task.isCompleted = !task.isCompleted;
+                task.completedDate = task.isCompleted ? now : null;
+                applyCompletedStyle(card, ivCheck, tvTitle, task.isCompleted);
+                ivCheck.setEnabled(true);
+                // Перезагружаем список: выполненные дела перемещаются в свою секцию
+                loadTasksForDay();
+            });
+        });
     }
 
     // Открытие экрана редактирования
