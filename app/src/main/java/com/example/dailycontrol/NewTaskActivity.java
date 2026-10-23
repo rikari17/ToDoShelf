@@ -33,6 +33,7 @@ import java.util.concurrent.Executors;
 public class NewTaskActivity extends AppCompatActivity {
 
     private TextView tvCategory;
+    private TextView tvDate; // 🆕 нужно, чтобы обновлять отображение даты после загрузки задачи из БД
     private AppDatabase db;
     private Executor executor;
 
@@ -86,19 +87,8 @@ public class NewTaskActivity extends AppCompatActivity {
             btnDelete.setVisibility(View.VISIBLE);
         }
 
-        // Логика кнопки Удалить
-        btnDelete.setOnClickListener(v -> {
-            executor.execute(() -> {
-                Task taskToDelete = db.taskDao().getTaskById(taskId);
-                if (taskToDelete !=null) {
-                    db.taskDao().deleteTask(taskToDelete);
-                }
-                runOnUiThread(() -> {
-                    Toast.makeText(this, "Задача удалена", Toast.LENGTH_SHORT).show();
-                    finish();
-                });
-            });
-        });
+        // Логика кнопки Удалить (с предупреждением перед удалением)
+        btnDelete.setOnClickListener(v -> showDeleteConfirmationDialog());
 
         // Логика переключателя типа (— / Дата / Дедлайн)
         MaterialButton btnTypeEvent = findViewById(R.id.btnTypeEvent);
@@ -137,7 +127,7 @@ public class NewTaskActivity extends AppCompatActivity {
 
         // Инициализация чекбокса и даты
         ivCheckboxAuto = findViewById(R.id.ivCheckboxAuto);
-        TextView tvDate = findViewById(R.id.tvDate);
+        tvDate = findViewById(R.id.tvDate); // 🆕 сохраняем в поле класса, а не в локальную переменную
         ImageView btnSelectDate = findViewById(R.id.btnSelectDate);
 
         // Обновляем отображение даты
@@ -157,7 +147,7 @@ public class NewTaskActivity extends AppCompatActivity {
 
         // Логика выбора категории
         MaterialCardView cardCategory = findViewById(R.id.cardCategory);
-        TextView tvCategory = findViewById(R.id.tvCategory);
+        tvCategory = findViewById(R.id.tvCategory); // 🆕 присваиваем поле класса (раньше создавалась пустая локальная переменная)
 
         cardCategory.setOnClickListener(v -> {
             // 1. Запрашиваем категории в фоновом потоке
@@ -200,11 +190,19 @@ public class NewTaskActivity extends AppCompatActivity {
                                 selectedCategoryId = selectedCat.id;
 
                                 // Получаем цвет напрямую через colorPairId (без сложных JOIN)
-                                ColorPair colorPair = db.colorPairDao().getColorPairById(selectedCat.colorPairId);
-                                String colorHex = (colorPair != null) ? colorPair.colorDark : "#757575";
-
-                                int colorInt = Color.parseColor(colorHex);
-                                tvCategory.setTextColor(colorInt);
+                                final long colorPairId = selectedCat.colorPairId;
+                                executor.execute(() -> {
+                                    ColorPair colorPair = db.colorPairDao().getColorPairById(colorPairId);
+                                    String colorHex = (colorPair != null) ? colorPair.colorDark : "#757575";
+                                    int colorInt;
+                                    try {
+                                        colorInt = Color.parseColor(colorHex);
+                                    } catch (IllegalArgumentException e) {
+                                        colorInt = Color.parseColor("#757575"); // защита от падения при некорректном HEX
+                                    }
+                                    final int catColor = colorInt;
+                                    runOnUiThread(() -> tvCategory.setTextColor(catColor));
+                                });
                             }
                             return true;
                         }
@@ -281,6 +279,31 @@ public class NewTaskActivity extends AppCompatActivity {
         });
     }
 
+    // Диалог подтверждения удаления (предупреждение перед удалением задачи)
+    private void showDeleteConfirmationDialog() {
+        new androidx.appcompat.app.AlertDialog.Builder(this)
+                .setTitle("Удалить задачу?")
+                .setMessage("Задача будет удалена без возможности восстановления.")
+                .setPositiveButton("Удалить", (dialog, which) -> deleteTaskFromDb())
+                .setNegativeButton("Отмена", (dialog, which) -> dialog.dismiss())
+                .setCancelable(true)
+                .show();
+    }
+
+    // Непосредственное удаление задачи из БД (в фоновом потоке)
+    private void deleteTaskFromDb() {
+        executor.execute(() -> {
+            Task taskToDelete = db.taskDao().getTaskById(taskId);
+            if (taskToDelete != null) {
+                db.taskDao().deleteTask(taskToDelete);
+            }
+            runOnUiThread(() -> {
+                Toast.makeText(this, "Задача удалена", Toast.LENGTH_SHORT).show();
+                finish();
+            });
+        });
+    }
+
     // Метод загрузки данных из БД
     private void loadTaskData(TextView tvDate) {
         executor.execute(() -> {
@@ -290,20 +313,30 @@ public class NewTaskActivity extends AppCompatActivity {
                 return;
             }
 
-            // Загружаем категорию
+            // Загружаем категорию и её цвет (все запросы к БД — в фоновом потоке)
             Category category = db.categoryDao().getCategoryById(task.categoryId);
+            String catName = "Без категории";
+            int catColor = Color.parseColor("#757575");
+            if (category != null) {
+                catName = category.name;
+                ColorPair colorPair = db.colorPairDao().getColorPairById(category.colorPairId);
+                String colorHex = (colorPair != null) ? colorPair.colorDark : "#757575";
+                try {
+                    catColor = Color.parseColor(colorHex);
+                } catch (IllegalArgumentException ignored) {
+                    // некорректный HEX — оставляем дефолтный серый
+                }
+            }
+            final String categoryName = catName;
+            final int categoryColor = catColor;
 
             runOnUiThread(() -> {
                 etTitle.setText(task.title);
                 etDescription.setText(task.description != null ? task.description : "");
 
-                if (category != null) {
-                    tvCategory.setText(category.name);
-                    selectedCategoryId = category.id;
-                    ColorPair colorPair = db.colorPairDao().getColorPairById(category.colorPairId);
-                    String colorHex = (colorPair != null) ? colorPair.colorDark : "#757575";
-                    tvCategory.setTextColor(Color.parseColor(colorHex));
-                }
+                tvCategory.setText(categoryName);
+                tvCategory.setTextColor(categoryColor);
+                selectedCategoryId = task.categoryId;
 
                 // Маппинг типа из БД в тип переключателя UI
                 if (task.type == 1) currentTaskType = 2;      // План -> "Дата"

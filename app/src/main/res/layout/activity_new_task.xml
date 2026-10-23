@@ -269,19 +269,6 @@
         android:paddingTop="4dp"
         android:paddingBottom="16dp">
 
-        <!-- Кнопка Удалить (скрыта при создании, видна при редактировании) -->
-        <com.google.android.material.button.MaterialButton
-            android:id="@+id/btnDelete"
-            android:layout_width="match_parent"
-            android:layout_height="56dp"
-            android:text="Удалить задачу"
-            android:textSize="16sp"
-            android:visibility="gone"
-            app:cornerRadius="8dp"
-            app:strokeColor="#D32F2F"
-            app:strokeWidth="1dp"
-            style="@style/Widget.Material3.Button.OutlinedButton"/>
-
         <com.google.android.material.button.MaterialButton
             android:id="@+id/btnSave"
             android:layout_width="match_parent"
@@ -298,6 +285,20 @@
             android:text="Отмена"
             android:textSize="16sp"
             app:cornerRadius="8dp"
+            style="@style/Widget.Material3.Button.OutlinedButton"/>
+
+        <!-- Кнопка Удалить (скрыта при создании, видна при редактировании, внизу списка кнопок) -->
+        <com.google.android.material.button.MaterialButton
+            android:id="@+id/btnDelete"
+            android:layout_width="match_parent"
+            android:layout_height="56dp"
+            android:text="Удалить задачу"
+            android:textSize="16sp"
+            android:visibility="gone"
+            android:layout_marginTop="4dp"
+            app:cornerRadius="8dp"
+            app:strokeColor="#D32F2F"
+            app:strokeWidth="1dp"
             style="@style/Widget.Material3.Button.OutlinedButton"/>
     </LinearLayout>
 

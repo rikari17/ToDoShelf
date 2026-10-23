@@ -200,123 +200,187 @@ public class DayOverviewFragment extends Fragment {
                 cal1.get(Calendar.DAY_OF_YEAR) == cal2.get(Calendar.DAY_OF_YEAR);
     }
 
-    // 🆕 ИСПРАВЛЕННЫЙ МЕТОД: Загрузка реальных задач из БД
+    // Загрузка реальных задач из БД и отрисовка согласно ФТ-4.6:
+    // 1. Планы на выбранный день -> 2. Выполненные дела за выбранный день -> 3. Дедлайны
     private void loadTasksForDay() {
-        long dateInMillis = selectedDate.getTimeInMillis();
+        final long dateInMillis = selectedDate.getTimeInMillis();
 
         executor.execute(() -> {
-            // 1. Получаем задачи из БД
-            List<Task> plans = db.taskDao().getPlansForDay(dateInMillis);
-            List<Task> deadlines = db.taskDao().getDeadlinesForDay(dateInMillis);
-            List<Task> completed = db.taskDao().getCompletedForDay(dateInMillis);
+            // 0. Обслуживание дня при его открытии (ФТ-1.1, ФТ-8.2)
+            db.taskDao().autoMovePlans(dateInMillis);
+            long threshold = dateInMillis - 3L * 24 * 60 * 60 * 1000;
+            db.taskDao().archiveOldTasks(threshold);
 
-            // Объединяем в один список для отображения
-            List<Task> allTasks = new ArrayList<>();
-            allTasks.addAll(plans);
-            allTasks.addAll(deadlines);
-            allTasks.addAll(completed);
+            // 1. Выборки из БД (все запросы — в фоновом потоке!)
+            List<Task> plans = db.taskDao().getPlansForDay(dateInMillis);          // невыполненные планы
+            List<Task> deadlines = db.taskDao().getDeadlinesForDay(dateInMillis);  // активные + просроченные
+            List<Task> completedAll = db.taskDao().getCompletedActiveTasks();      // выполненные незаархивированные
+
+            // Группируем по секциям в порядке ФТ-4.6
+            List<SectionData> sections = new ArrayList<>();
+
+            // Секция «Планы»
+            List<CardData> planCards = new ArrayList<>();
+            for (Task task : plans) {
+                if (!task.isCompleted) planCards.add(buildCard(task));
+            }
+            if (!planCards.isEmpty()) sections.add(new SectionData("Планы", planCards));
+
+            // Секция «Выполненные»: дела, привязанные к выбранному дню
+            // (план — по assignedDate, задача/дедлайн — по completedDate)
+            List<CardData> completedCards = new ArrayList<>();
+            for (Task task : completedAll) {
+                boolean belongsToDay =
+                        (task.completedDate != null && task.completedDate == dateInMillis)
+                                || (task.type == 1 && task.assignedDate == dateInMillis);
+                if (belongsToDay) completedCards.add(buildCard(task));
+            }
+            if (!completedCards.isEmpty()) sections.add(new SectionData("Выполненные", completedCards));
+
+            // Секция «Дедлайны» (активные и просроченные, релевантные дню)
+            List<CardData> deadlineCards = new ArrayList<>();
+            for (Task task : deadlines) {
+                if (!task.isCompleted) deadlineCards.add(buildCard(task));
+            }
+            if (!deadlineCards.isEmpty()) sections.add(new SectionData("Дедлайны", deadlineCards));
+
+            if (!isAdded()) return; // фрагмент уже отвязан — не трогаем UI
 
             requireActivity().runOnUiThread(() -> {
-                // 🆕 ПЕРЕНЕСЕНО СЮДА: Очищаем контейнер прямо перед отрисовкой.
-                // Это гарантированно предотвращает дублирование при наложении потоков.
-                eventsContainer.removeAllViews();
-
-                if (allTasks.isEmpty()) {
-                    TextView emptyView = new TextView(getContext());
-                    emptyView.setText("На этот день задач нет");
-                    emptyView.setTextColor(ContextCompat.getColor(requireContext(), R.color.gray_medium));
-                    emptyView.setTextSize(20);
-                    emptyView.setGravity(Gravity.CENTER);
-                    emptyView.setPadding(32, 32, 32, 32);
-
-                    // 🆕 Просто отступ сверху 200dp
-                    LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(
-                            LinearLayout.LayoutParams.MATCH_PARENT,
-                            LinearLayout.LayoutParams.WRAP_CONTENT
-                    );
-                    params.topMargin = 100;
-                    emptyView.setLayoutParams(params);
-
-                    eventsContainer.addView(emptyView);
-                    return;
-                }
-
-                for (Task task : allTasks) {
-                    // Получаем данные категории для отображения
-                    Category category = db.categoryDao().getCategoryById(task.categoryId);
-                    String catName = (category != null) ? category.name : "Без категории";
-                    int catColor = Color.parseColor("#757575"); // Дефолтный серый
-
-                    if (category != null) {
-                        ColorPair cp = db.colorPairDao().getColorPairById(category.colorPairId);
-                        if (cp != null) {
-                            catColor = Color.parseColor(cp.colorDark);
-                        }
-                    }
-
-                    // 2. Отрисовываем карточку в зависимости от типа
-                    if (task.type == 1) {
-                        // ПЛАН
-                        View card = LayoutInflater.from(getContext()).inflate(R.layout.item_plan, eventsContainer, false);
-                        ((TextView) card.findViewById(R.id.tvPlanTitle)).setText(task.title);
-
-                        TextView tvCat = card.findViewById(R.id.tvCategory);
-                        tvCat.setText(catName);
-                        tvCat.setTextColor(catColor);
-
-                        card.setOnClickListener(v -> openEditTask(task.id));
-                        eventsContainer.addView(card);
-
-                    } else if (task.type == 2) {
-                        // ДЕДЛАЙН
-                        View card = LayoutInflater.from(getContext()).inflate(R.layout.item_deadline, eventsContainer, false);
-                        ((TextView) card.findViewById(R.id.tvDeadlineTitle)).setText(task.title);
-
-                        TextView tvCat = card.findViewById(R.id.tvCategory);
-                        tvCat.setText(catName);
-                        tvCat.setTextColor(catColor);
-
-                        SimpleDateFormat sdf = new SimpleDateFormat("dd.MM", new Locale("ru"));
-                        String dateStr = sdf.format(new Date(task.assignedDate));
-                        TextView tvDateDeadline = card.findViewById(R.id.tvDeadlineDate);
-                        tvDateDeadline.setText("до " + dateStr);
-
-                        if (task.assignedDate < System.currentTimeMillis() && !task.isCompleted) {
-                            tvDateDeadline.setTextColor(ContextCompat.getColor(requireContext(), R.color.overdue_red));
-                        } else {
-                            tvDateDeadline.setTextColor(ContextCompat.getColor(requireContext(), R.color.gray_medium));
-                        }
-
-                        card.setOnClickListener(v -> openEditTask(task.id));
-                        eventsContainer.addView(card);
-
-                    } else if (task.isCompleted) {
-                        // ВЫПОЛНЕННАЯ ЗАДАЧА
-                        View card = LayoutInflater.from(getContext()).inflate(R.layout.item_plan, eventsContainer, false);
-
-                        TextView tvTitleTask = card.findViewById(R.id.tvPlanTitle);
-                        tvTitleTask.setText(task.title);
-                        tvTitleTask.setPaintFlags(tvTitleTask.getPaintFlags() | Paint.STRIKE_THRU_TEXT_FLAG);
-
-                        TextView tvCat = card.findViewById(R.id.tvCategory);
-                        tvCat.setText(catName);
-                        tvCat.setTextColor(catColor);
-
-                        ImageView ivCheck = card.findViewById(R.id.ivCheckbox);
-                        ivCheck.setImageResource(R.drawable.ic_check_circle);
-
-                        card.setOnClickListener(v -> openEditTask(task.id));
-                        eventsContainer.addView(card);
-                    }
-                }
+                if (!isAdded()) return; // фрагмент мог сняться, пока мы ждали в очереди
+                renderSections(sections);
             });
         });
     }
 
-    // 🆕 МЕТОД: Открытие экрана редактирования
+    // Собирает данные карточки (цвет категории) — вызывается только в фоновом потоке
+    private CardData buildCard(Task task) {
+        Category category = db.categoryDao().getCategoryById(task.categoryId);
+        String catName = (category != null) ? category.name : "Без категории";
+        int catColor = Color.parseColor("#757575"); // Дефолтный серый
+
+        if (category != null) {
+            ColorPair cp = db.colorPairDao().getColorPairById(category.colorPairId);
+            if (cp != null) {
+                try {
+                    catColor = Color.parseColor(cp.colorDark);
+                } catch (IllegalArgumentException ignored) {
+                    // некорректный HEX — оставляем дефолтный серый
+                }
+            }
+        }
+        return new CardData(task, catName, catColor);
+    }
+
+    // Отрисовка секций в UI-потоке
+    private void renderSections(List<SectionData> sections) {
+        eventsContainer.removeAllViews();
+
+        if (sections.isEmpty()) {
+            TextView emptyView = new TextView(getContext());
+            emptyView.setText("На этот день задач нет");
+            emptyView.setTextColor(ContextCompat.getColor(requireContext(), R.color.gray_medium));
+            emptyView.setTextSize(20);
+            emptyView.setGravity(Gravity.CENTER);
+            emptyView.setPadding(32, 32, 32, 32);
+
+            LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.MATCH_PARENT,
+                    LinearLayout.LayoutParams.WRAP_CONTENT
+            );
+            params.topMargin = 100;
+            emptyView.setLayoutParams(params);
+
+            eventsContainer.addView(emptyView);
+            return;
+        }
+
+        // Заголовки разделов не отображаются — различие только во внутреннем порядке (ФТ-4.6)
+        for (SectionData section : sections) {
+            for (CardData data : section.cards) {
+                eventsContainer.addView(buildCardView(data));
+            }
+        }
+    }
+
+    // Создает View одной карточки по типу дела
+    private View buildCardView(CardData data) {
+        Task task = data.task;
+        View card;
+
+        if (task.type == 2) {
+            // ДЕДЛАЙН
+            card = LayoutInflater.from(getContext()).inflate(R.layout.item_deadline, eventsContainer, false);
+            ((TextView) card.findViewById(R.id.tvDeadlineTitle)).setText(task.title);
+
+            TextView tvCat = card.findViewById(R.id.tvCategory);
+            tvCat.setText(data.catName);
+            tvCat.setTextColor(data.catColor);
+
+            // День дедлайна справа в формате дд.мм; просроченный — красным (ФТ-1.2)
+            SimpleDateFormat sdf = new SimpleDateFormat("dd.MM", new Locale("ru"));
+            String dateStr = sdf.format(new Date(task.assignedDate));
+            TextView tvDateDeadline = card.findViewById(R.id.tvDeadlineDate);
+            tvDateDeadline.setText("до " + dateStr);
+
+            boolean overdue = task.assignedDate < System.currentTimeMillis();
+            tvDateDeadline.setTextColor(ContextCompat.getColor(requireContext(),
+                    overdue ? R.color.overdue_red : R.color.gray_medium));
+
+            card.findViewById(R.id.ivCheckbox).setVisibility(View.GONE); // чекбокс неактивен в MVP
+            card.setOnClickListener(v -> openEditTask(task.id));
+
+        } else {
+            // ПЛАН (type 1) или ВЫПОЛНЕННОЕ ДЕЛО (любого типа) — layout item_plan
+            card = LayoutInflater.from(getContext()).inflate(R.layout.item_plan, eventsContainer, false);
+
+            TextView tvTitleTask = card.findViewById(R.id.tvPlanTitle);
+            tvTitleTask.setText(task.title);
+
+            TextView tvCat = card.findViewById(R.id.tvCategory);
+            tvCat.setText(data.catName);
+            tvCat.setTextColor(data.catColor);
+
+            ImageView ivCheck = card.findViewById(R.id.ivCheckbox);
+            if (task.isCompleted) {
+                ivCheck.setImageResource(R.drawable.ic_check_circle);
+                tvTitleTask.setPaintFlags(tvTitleTask.getPaintFlags() | Paint.STRIKE_THRU_TEXT_FLAG);
+            } else {
+                ivCheck.setImageResource(R.drawable.ic_checkbox_outline);
+            }
+
+            card.setOnClickListener(v -> openEditTask(task.id));
+        }
+        return card;
+    }
+
+    // Открытие экрана редактирования
     private void openEditTask(long taskId) {
         Intent intent = new Intent(requireContext(), NewTaskActivity.class);
         intent.putExtra("TASK_ID", taskId);
         startActivity(intent);
+    }
+
+    // Вспомогательные классы: данные карточки и секции, подготовленные в фоновом потоке
+    private static class CardData {
+        final Task task;
+        final String catName;
+        final int catColor;
+
+        CardData(Task task, String catName, int catColor) {
+            this.task = task;
+            this.catName = catName;
+            this.catColor = catColor;
+        }
+    }
+
+    private static class SectionData {
+        final String title;
+        final List<CardData> cards;
+
+        SectionData(String title, List<CardData> cards) {
+            this.title = title;
+            this.cards = cards;
+        }
     }
 }

@@ -25,8 +25,13 @@ public interface TaskDao {
     Task getTaskById(long id);
 
     // --- Для раздела «Задачи» и «Категории» (правило: только isArchived == false) ---
-    @Query("SELECT * FROM tasks WHERE isArchived = 0 ORDER BY title ASC")
+    // ФТ-6.1: активные (невыполненные) задачи типа 3, сортировка по алфавиту (ФТ-6.2)
+    @Query("SELECT * FROM tasks WHERE type = 3 AND isCompleted = 0 AND isArchived = 0 ORDER BY title ASC")
     List<Task> getActiveTasks(); // Для вкладки "Задачи"
+
+    // Выполненные незаархивированные дела (для отрисовки в «Обзоре дня», ФТ-4.6 п.4)
+    @Query("SELECT * FROM tasks WHERE isCompleted = 1 AND isArchived = 0 ORDER BY title ASC")
+    List<Task> getCompletedActiveTasks();
 
     @Query("SELECT * FROM tasks WHERE categoryId = :categoryId AND isArchived = 0 ORDER BY type ASC, assignedDate ASC")
     List<Task> getTasksForCategory(long categoryId); // Для экрана категории
@@ -49,6 +54,14 @@ public interface TaskDao {
     // Выполненные (показываем ВСЕ, даже архивные, если выбран их день выполнения)
     @Query("SELECT * FROM tasks WHERE isCompleted = 1 AND completedDate = :date ORDER BY title ASC")
     List<Task> getCompletedForDay(long date);
+
+    // Пометка выполненным: completedDate = день привязки (ФТ-1.1) или текущий день (ФТ-1.3)
+    @Query("UPDATE tasks SET isCompleted = 1, completedDate = :completedDate WHERE id = :taskId")
+    void completeTask(long taskId, long completedDate);
+
+    // Снятие отметки выполнения (ФТ-2.9)
+    @Query("UPDATE tasks SET isCompleted = 0, completedDate = NULL WHERE id = :taskId")
+    void uncompleteTask(long taskId);
 
     // --- Логика переноса и архивации ---
 
