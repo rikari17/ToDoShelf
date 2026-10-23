@@ -1,0 +1,24 @@
+<?xml version="1.0" encoding="utf-8"?>
+<menu xmlns:android="http://schemas.android.com/apk/res/android">
+
+    <item
+        android:id="@+id/nav_other"
+        android:icon="@drawable/ic_more_horiz"
+        android:title="Прочее" />
+
+    <item
+        android:id="@+id/nav_day_overview"
+        android:icon="@drawable/ic_today"
+        android:title="Обзор дня" />
+
+    <item
+        android:id="@+id/nav_schedule"
+        android:icon="@drawable/ic_schedule"
+        android:title="Расписание" />
+
+    <item
+        android:id="@+id/nav_tasks"
+        android:icon="@drawable/ic_tasks"
+        android:title="Задачи" />
+
+</menu>

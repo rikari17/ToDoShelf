@@ -1,0 +1,22 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Бирюзовый основной цвет -->
+    <color name="turquoise">#009688</color>
+    <color name="turquoise_dark">#00796B</color>
+    <color name="turquoise_light">#B2DFDB</color>
+
+    <!-- Базовые цвета -->
+    <color name="white">#FFFFFF</color>
+    <color name="black">#000000</color>
+
+    <!-- Для подсветки активной иконки (почти белый) -->
+    <color name="active_indicator">#F5F5F5</color>
+
+    <!-- Универсальный фон для нижнего (и будущего верхнего) меню -->
+    <color name="menu_background">#D6D6D6</color>
+
+    <!-- Красный для просроченного дедлайна -->
+    <color name="overdue_red">#D32F2F</color>
+
+    <color name="gray_medium">#424242</color>
+</resources>

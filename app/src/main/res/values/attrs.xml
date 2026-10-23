@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Объявляем свой атрибут для цвета активного индикатора -->
+    <attr name="colorActiveIndicator" format="color" />
+</resources>

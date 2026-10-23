@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<menu xmlns:android="http://schemas.android.com/apk/res/android">
+    <item android:id="@+id/cat_uni" android:title="Универ" />
+    <item android:id="@+id/cat_home" android:title="Дом" />
+    <item android:id="@+id/cat_work" android:title="Работа" />
+    <item android:id="@+id/cat_new" android:title="+ Новая категория" />
+</menu>

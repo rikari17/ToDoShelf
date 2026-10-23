@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<menu xmlns:android="http://schemas.android.com/apk/res/android">
+    <item
+        android:id="@+id/action_new_task"
+        android:title="Новая задача" />
+    <item
+        android:id="@+id/action_new_event"
+        android:title="Новое событие" />
+</menu>
