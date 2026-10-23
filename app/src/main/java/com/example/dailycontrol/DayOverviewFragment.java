@@ -34,6 +34,10 @@ import java.util.concurrent.Executors;
 
 public class DayOverviewFragment extends Fragment {
 
+    // Разметки для отображения блоков: план -> item_plan, дедлайн -> item_deadline
+    private static final int LAYOUT_PLAN = R.layout.item_plan;
+    private static final int LAYOUT_DEADLINE = R.layout.item_deadline;
+
     private LinearLayout weekDaysContainer;
     private LinearLayout eventsContainer;
     private TextView tvDate;
@@ -219,28 +223,29 @@ public class DayOverviewFragment extends Fragment {
             // Группируем по секциям в порядке ФТ-4.6
             List<SectionData> sections = new ArrayList<>();
 
-            // Секция «Планы»
+            // Секция «Планы» — разметка item_plan
             List<CardData> planCards = new ArrayList<>();
             for (Task task : plans) {
-                if (!task.isCompleted) planCards.add(buildCard(task));
+                if (!task.isCompleted) planCards.add(buildCard(task, LAYOUT_PLAN));
             }
             if (!planCards.isEmpty()) sections.add(new SectionData("Планы", planCards));
 
             // Секция «Выполненные»: дела, привязанные к выбранному дню
             // (план — по assignedDate, задача/дедлайн — по completedDate)
+            // Выполненные дедлайны отображаются в разметке item_deadline, остальные — item_plan
             List<CardData> completedCards = new ArrayList<>();
             for (Task task : completedAll) {
                 boolean belongsToDay =
                         (task.completedDate != null && task.completedDate == dateInMillis)
                                 || (task.type == 1 && task.assignedDate == dateInMillis);
-                if (belongsToDay) completedCards.add(buildCard(task));
+                if (belongsToDay) completedCards.add(buildCard(task, layoutForType(task)));
             }
             if (!completedCards.isEmpty()) sections.add(new SectionData("Выполненные", completedCards));
 
-            // Секция «Дедлайны» (активные и просроченные, релевантные дню)
+            // Секция «Дедлайны» (активные и просроченные, релевантные дню) — разметка item_deadline
             List<CardData> deadlineCards = new ArrayList<>();
             for (Task task : deadlines) {
-                if (!task.isCompleted) deadlineCards.add(buildCard(task));
+                if (!task.isCompleted) deadlineCards.add(buildCard(task, LAYOUT_DEADLINE));
             }
             if (!deadlineCards.isEmpty()) sections.add(new SectionData("Дедлайны", deadlineCards));
 
@@ -253,8 +258,8 @@ public class DayOverviewFragment extends Fragment {
         });
     }
 
-    // Собирает данные карточки (цвет категории) — вызывается только в фоновом потоке
-    private CardData buildCard(Task task) {
+    // Собирает данные карточки (цвет категории и разметка) — вызывается только в фоновом потоке
+    private CardData buildCard(Task task, int layoutRes) {
         Category category = db.categoryDao().getCategoryById(task.categoryId);
         String catName = (category != null) ? category.name : "Без категории";
         int catColor = Color.parseColor("#757575"); // Дефолтный серый
@@ -269,7 +274,12 @@ public class DayOverviewFragment extends Fragment {
                 }
             }
         }
-        return new CardData(task, catName, catColor);
+        return new CardData(task, catName, catColor, layoutRes);
+    }
+
+    // Разметка по типу дела: дедлайн -> item_deadline, план/задача -> item_plan
+    private static int layoutForType(Task task) {
+        return task.type == 2 ? LAYOUT_DEADLINE : LAYOUT_PLAN;
     }
 
     // Отрисовка секций в UI-потоке
@@ -303,14 +313,13 @@ public class DayOverviewFragment extends Fragment {
         }
     }
 
-    // Создает View одной карточки по типу дела
+    // Создает View одной карточки по разметке, соответствующей блоку (item_plan / item_deadline)
     private View buildCardView(CardData data) {
         Task task = data.task;
-        View card;
 
-        if (task.type == 2) {
-            // ДЕДЛАЙН
-            card = LayoutInflater.from(getContext()).inflate(R.layout.item_deadline, eventsContainer, false);
+        if (data.layoutRes == LAYOUT_DEADLINE) {
+            // ДЕДЛАЙН — разметка item_deadline
+            View card = LayoutInflater.from(getContext()).inflate(R.layout.item_deadline, eventsContainer, false);
             ((TextView) card.findViewById(R.id.tvDeadlineTitle)).setText(task.title);
 
             TextView tvCat = card.findViewById(R.id.tvCategory);
@@ -327,30 +336,40 @@ public class DayOverviewFragment extends Fragment {
             tvDateDeadline.setTextColor(ContextCompat.getColor(requireContext(),
                     overdue ? R.color.overdue_red : R.color.gray_medium));
 
-            card.findViewById(R.id.ivCheckbox).setVisibility(View.GONE); // чекбокс неактивен в MVP
-            card.setOnClickListener(v -> openEditTask(task.id));
-
-        } else {
-            // ПЛАН (type 1) или ВЫПОЛНЕННОЕ ДЕЛО (любого типа) — layout item_plan
-            card = LayoutInflater.from(getContext()).inflate(R.layout.item_plan, eventsContainer, false);
-
-            TextView tvTitleTask = card.findViewById(R.id.tvPlanTitle);
-            tvTitleTask.setText(task.title);
-
-            TextView tvCat = card.findViewById(R.id.tvCategory);
-            tvCat.setText(data.catName);
-            tvCat.setTextColor(data.catColor);
-
+            // Чекбокс слева отображается так же, как для плана (item_deadline его содержит)
             ImageView ivCheck = card.findViewById(R.id.ivCheckbox);
+            ivCheck.setVisibility(View.VISIBLE);
+            TextView tvDeadlineTitle = card.findViewById(R.id.tvDeadlineTitle);
             if (task.isCompleted) {
                 ivCheck.setImageResource(R.drawable.ic_check_circle);
-                tvTitleTask.setPaintFlags(tvTitleTask.getPaintFlags() | Paint.STRIKE_THRU_TEXT_FLAG);
+                tvDeadlineTitle.setPaintFlags(tvDeadlineTitle.getPaintFlags() | Paint.STRIKE_THRU_TEXT_FLAG);
             } else {
                 ivCheck.setImageResource(R.drawable.ic_checkbox_outline);
             }
 
             card.setOnClickListener(v -> openEditTask(task.id));
+            return card;
         }
+
+        // ПЛАН / ЗАДАЧА (в т.ч. выполненные) — разметка item_plan
+        View card = LayoutInflater.from(getContext()).inflate(R.layout.item_plan, eventsContainer, false);
+
+        TextView tvTitleTask = card.findViewById(R.id.tvPlanTitle);
+        tvTitleTask.setText(task.title);
+
+        TextView tvCat = card.findViewById(R.id.tvCategory);
+        tvCat.setText(data.catName);
+        tvCat.setTextColor(data.catColor);
+
+        ImageView ivCheck = card.findViewById(R.id.ivCheckbox);
+        if (task.isCompleted) {
+            ivCheck.setImageResource(R.drawable.ic_check_circle);
+            tvTitleTask.setPaintFlags(tvTitleTask.getPaintFlags() | Paint.STRIKE_THRU_TEXT_FLAG);
+        } else {
+            ivCheck.setImageResource(R.drawable.ic_checkbox_outline);
+        }
+
+        card.setOnClickListener(v -> openEditTask(task.id));
         return card;
     }
 
@@ -366,11 +385,13 @@ public class DayOverviewFragment extends Fragment {
         final Task task;
         final String catName;
         final int catColor;
+        final int layoutRes; // разметка блока: item_plan или item_deadline
 
-        CardData(Task task, String catName, int catColor) {
+        CardData(Task task, String catName, int catColor, int layoutRes) {
             this.task = task;
             this.catName = catName;
             this.catColor = catColor;
+            this.layoutRes = layoutRes;
         }
     }
 
