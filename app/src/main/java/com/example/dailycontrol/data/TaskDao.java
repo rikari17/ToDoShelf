@@ -24,6 +24,37 @@ public interface TaskDao {
     @Query("SELECT * FROM tasks WHERE id = :id")
     Task getTaskById(long id);
 
+    // --- Для раздела «Обзор дня» ---
+
+    // Выполненные за конкретный день (правило 1): открытый день = completedDate.
+    // Архивность не участвует.
+    // Все типы (1 — план, 2 — дедлайн, 3 — задача), архивность не участвует.
+    @Query("SELECT * FROM tasks WHERE isCompleted = 1 AND completedDate = :date ORDER BY title ASC")
+    List<Task> getCompletedForDay(long date);
+
+    // Планы на день — без учёта архивности
+    @Query("SELECT * FROM tasks WHERE type = 1 AND assignedDate = :date")
+    List<Task> getPlansForDay(long date);
+
+    // Дедлайны: активные (assignedDate >= date) ИЛИ просроченные невыполненные
+    // Дедлайны для «Обзора дня» (правила 2 и 3), только невыполненные.
+    // Архивность не участвует.
+    @Query("SELECT * FROM tasks WHERE type = 2 AND isCompleted = 0 AND (" +
+            "  (assignedDate >= :today AND :date <= assignedDate) OR " +
+            "  (assignedDate <  :today)" +
+            ")")
+    List<Task> getDeadlinesForDay(long date, long today);
+
+
+    // Пометка выполненным: completedDate = день привязки (ФТ-1.1) или текущий день (ФТ-1.3)
+    @Query("UPDATE tasks SET isCompleted = 1, completedDate = :completedDate WHERE id = :taskId")
+    void completeTask(long taskId, long completedDate);
+
+    // Снятие отметки выполнения (ФТ-2.9)
+    @Query("UPDATE tasks SET isCompleted = 0, completedDate = NULL WHERE id = :taskId")
+    void uncompleteTask(long taskId);
+
+
     // --- Для раздела «Задачи» и «Категории» (правило: только isArchived == false) ---
     // ФТ-6.1: активные (невыполненные) задачи типа 3, сортировка по алфавиту (ФТ-6.2)
     @Query("SELECT * FROM tasks WHERE type = 3 AND isCompleted = 0 AND isArchived = 0 ORDER BY title ASC")
@@ -43,25 +74,6 @@ public interface TaskDao {
     @Query("SELECT * FROM tasks WHERE categoryId = :categoryId AND isArchived = 1")
     List<Task> getArchivedTasksByCategory(long categoryId);
 
-    // --- Для раздела «Обзор дня» ---
-    @Query("SELECT * FROM tasks WHERE type = 1 AND assignedDate = :date AND isArchived = 0")
-    List<Task> getPlansForDay(long date);
-
-    // Дедлайны: активные (assignedDate >= date) ИЛИ просроченные невыполненные
-    @Query("SELECT * FROM tasks WHERE type = 2 AND (assignedDate >= :date OR (isCompleted = 0 AND assignedDate < :date)) AND isArchived = 0")
-    List<Task> getDeadlinesForDay(long date);
-
-    // Выполненные (показываем ВСЕ, даже архивные, если выбран их день выполнения)
-    @Query("SELECT * FROM tasks WHERE isCompleted = 1 AND completedDate = :date ORDER BY title ASC")
-    List<Task> getCompletedForDay(long date);
-
-    // Пометка выполненным: completedDate = день привязки (ФТ-1.1) или текущий день (ФТ-1.3)
-    @Query("UPDATE tasks SET isCompleted = 1, completedDate = :completedDate WHERE id = :taskId")
-    void completeTask(long taskId, long completedDate);
-
-    // Снятие отметки выполнения (ФТ-2.9)
-    @Query("UPDATE tasks SET isCompleted = 0, completedDate = NULL WHERE id = :taskId")
-    void uncompleteTask(long taskId);
 
     // --- Логика переноса и архивации ---
 
@@ -74,6 +86,6 @@ public interface TaskDao {
     void moveTasksToDefaultCategory(long oldCategoryId, long newCategoryId);
 
     // Автоматическая пометка архивным (выполнено > 3 дней назад)
-    @Query("UPDATE tasks SET isArchived = 1 WHERE isCompleted = 1 AND completedDate < :thresholdDate")
+    @Query("UPDATE tasks SET isArchived = 1 WHERE isCompleted = 1 AND completedDate <= :thresholdDate")
     void archiveOldTasks(long thresholdDate);
 }

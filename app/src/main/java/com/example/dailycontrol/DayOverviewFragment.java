@@ -211,51 +211,45 @@ public class DayOverviewFragment extends Fragment {
     // 1. Планы на выбранный день -> 2. Выполненные дела за выбранный день -> 3. Дедлайны
     private void loadTasksForDay() {
         final long dateInMillis = selectedDate.getTimeInMillis();
+        final long todayMidnight = getTodayMidnight();
 
         executor.execute(() -> {
-            // 0. Обслуживание дня при его открытии (ФТ-1.1, ФТ-8.2)
-            db.taskDao().autoMovePlans(dateInMillis);
-            long threshold = dateInMillis - 3L * 24 * 60 * 60 * 1000;
+            // Обслуживание — от сегодня
+            db.taskDao().autoMovePlans(todayMidnight);
+            long threshold = todayMidnight - 3L * 24 * 60 * 60 * 1000;
             db.taskDao().archiveOldTasks(threshold);
 
-            // 1. Выборки из БД (все запросы — в фоновом потоке!)
-            List<Task> plans = db.taskDao().getPlansForDay(dateInMillis);          // невыполненные планы
-            List<Task> deadlines = db.taskDao().getDeadlinesForDay(dateInMillis);  // активные + просроченные
-            List<Task> completedAll = db.taskDao().getCompletedActiveTasks();      // выполненные незаархивированные
+            // Выборки — свои методы для обзора
+            List<Task> plans          = db.taskDao().getPlansForDay(dateInMillis);
+            List<Task> completedForDay = db.taskDao().getCompletedForDay(dateInMillis);
+            List<Task> deadlines      = db.taskDao().getDeadlinesForDay(dateInMillis, todayMidnight);
 
-            // Группируем по секциям в порядке ФТ-4.6
             List<SectionData> sections = new ArrayList<>();
 
-            // Секция «Планы» — разметка item_plan
+            // 1. Планы: только невыполненные (в выборке все планы дня; фильтр по isCompleted)
             List<CardData> planCards = new ArrayList<>();
             for (Task task : plans) {
                 if (!task.isCompleted) planCards.add(buildCard(task, LAYOUT_PLAN));
             }
             if (!planCards.isEmpty()) sections.add(new SectionData("Планы", planCards));
 
-            // Секция «Выполненные»: дела, привязанные к выбранному дню
-            // (план — по assignedDate, задача/дедлайн — по completedDate)
-            // Выполненные дедлайны отображаются в разметке item_deadline, остальные — item_plan
+            // 2. Выполненные: правило 1 уже в SQL (completedDate = dateInMillis)
             List<CardData> completedCards = new ArrayList<>();
-            for (Task task : completedAll) {
-                boolean belongsToDay =
-                        (task.completedDate != null && task.completedDate == dateInMillis)
-                                || (task.type == 1 && task.assignedDate == dateInMillis);
-                if (belongsToDay) completedCards.add(buildCard(task, layoutForType(task)));
+            for (Task task : completedForDay) {
+                completedCards.add(buildCard(task, layoutForType(task)));
             }
             if (!completedCards.isEmpty()) sections.add(new SectionData("Выполненные", completedCards));
 
-            // Секция «Дедлайны» (активные и просроченные, релевантные дню) — разметка item_deadline
+            // 3. Дедлайны: выборка уже даёт правила 2 и 3 (и только isCompleted = 0)
             List<CardData> deadlineCards = new ArrayList<>();
             for (Task task : deadlines) {
-                if (!task.isCompleted) deadlineCards.add(buildCard(task, LAYOUT_DEADLINE));
+                deadlineCards.add(buildCard(task, LAYOUT_DEADLINE));
             }
             if (!deadlineCards.isEmpty()) sections.add(new SectionData("Дедлайны", deadlineCards));
 
-            if (!isAdded()) return; // фрагмент уже отвязан — не трогаем UI
-
+            if (!isAdded()) return;
             requireActivity().runOnUiThread(() -> {
-                if (!isAdded()) return; // фрагмент мог сняться, пока мы ждали в очереди
+                if (!isAdded()) return;
                 renderSections(sections);
             });
         });
@@ -468,5 +462,14 @@ public class DayOverviewFragment extends Fragment {
             this.title = title;
             this.cards = cards;
         }
+    }
+
+    private long getTodayMidnight() {
+        Calendar c = Calendar.getInstance();
+        c.set(Calendar.HOUR_OF_DAY, 0);
+        c.set(Calendar.MINUTE, 0);
+        c.set(Calendar.SECOND, 0);
+        c.set(Calendar.MILLISECOND, 0);
+        return c.getTimeInMillis();
     }
 }
