@@ -33,7 +33,7 @@ public interface TaskDao {
     List<Task> getCompletedForDay(long date);
 
     // Планы на день — без учёта архивности
-    @Query("SELECT * FROM tasks WHERE type = 1 AND assignedDate = :date")
+    @Query("SELECT * FROM tasks WHERE type = 1 AND assignedDate = :date ORDER BY title ASC")
     List<Task> getPlansForDay(long date);
 
     // Дедлайны: активные (assignedDate >= date) ИЛИ просроченные невыполненные
@@ -42,7 +42,7 @@ public interface TaskDao {
     @Query("SELECT * FROM tasks WHERE type = 2 AND isCompleted = 0 AND (" +
             "  (assignedDate >= :today AND :date <= assignedDate) OR " +
             "  (assignedDate <  :today)" +
-            ")")
+            ") ORDER BY assignedDate ASC, title ASC")
     List<Task> getDeadlinesForDay(long date, long today);
 
 

@@ -42,7 +42,7 @@
                 android:id="@+id/tvDeadlineTitle"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:text="Написать отчет"
+                android:text="Название дедлайна"
                 android:textSize="16sp"
                 android:textColor="?attr/colorOnSurface"/>
 
@@ -50,7 +50,7 @@
                 android:id="@+id/tvCategory"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:text="универ"
+                android:text="Название категории"
                 android:textSize="14sp"
                 android:textColor="?attr/colorOnSurface"/>
         </LinearLayout>

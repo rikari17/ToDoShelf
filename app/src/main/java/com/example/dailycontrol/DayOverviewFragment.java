@@ -229,21 +229,21 @@ public class DayOverviewFragment extends Fragment {
             // 1. Планы: только невыполненные (в выборке все планы дня; фильтр по isCompleted)
             List<CardData> planCards = new ArrayList<>();
             for (Task task : plans) {
-                if (!task.isCompleted) planCards.add(buildCard(task, LAYOUT_PLAN));
+                if (!task.isCompleted) planCards.add(buildCard(task, LAYOUT_PLAN, dateInMillis));
             }
             if (!planCards.isEmpty()) sections.add(new SectionData("Планы", planCards));
 
             // 2. Выполненные: правило 1 уже в SQL (completedDate = dateInMillis)
             List<CardData> completedCards = new ArrayList<>();
             for (Task task : completedForDay) {
-                completedCards.add(buildCard(task, layoutForType(task)));
+                completedCards.add(buildCard(task, layoutForType(task), dateInMillis));
             }
             if (!completedCards.isEmpty()) sections.add(new SectionData("Выполненные", completedCards));
 
             // 3. Дедлайны: выборка уже даёт правила 2 и 3 (и только isCompleted = 0)
             List<CardData> deadlineCards = new ArrayList<>();
             for (Task task : deadlines) {
-                deadlineCards.add(buildCard(task, LAYOUT_DEADLINE));
+                deadlineCards.add(buildCard(task, LAYOUT_DEADLINE, dateInMillis));
             }
             if (!deadlineCards.isEmpty()) sections.add(new SectionData("Дедлайны", deadlineCards));
 
@@ -256,7 +256,7 @@ public class DayOverviewFragment extends Fragment {
     }
 
     // Собирает данные карточки (цвет категории и разметка) — вызывается только в фоновом потоке
-    private CardData buildCard(Task task, int layoutRes) {
+    private CardData buildCard(Task task, int layoutRes, long displayDate) {
         Category category = db.categoryDao().getCategoryById(task.categoryId);
         String catName = (category != null) ? category.name : "Без категории";
         int catColor = Color.parseColor("#757575"); // Дефолтный серый
@@ -271,7 +271,7 @@ public class DayOverviewFragment extends Fragment {
                 }
             }
         }
-        return new CardData(task, catName, catColor, layoutRes);
+        return new CardData(task, catName, catColor, layoutRes, displayDate);
     }
 
     // Разметка по типу дела: дедлайн -> item_deadline, план/задача -> item_plan
@@ -314,8 +314,8 @@ public class DayOverviewFragment extends Fragment {
     private View buildCardView(CardData data) {
         Task task = data.task;
 
+        // Отрисовка дедлайна — разметка item_deadline
         if (data.layoutRes == LAYOUT_DEADLINE) {
-            // ДЕДЛАЙН — разметка item_deadline
             View card = LayoutInflater.from(getContext()).inflate(R.layout.item_deadline, eventsContainer, false);
             ((TextView) card.findViewById(R.id.tvDeadlineTitle)).setText(task.title);
 
@@ -329,7 +329,7 @@ public class DayOverviewFragment extends Fragment {
             TextView tvDateDeadline = card.findViewById(R.id.tvDeadlineDate);
             tvDateDeadline.setText("до " + dateStr);
 
-            boolean overdue = task.assignedDate < System.currentTimeMillis();
+            boolean overdue = task.assignedDate < getTodayMidnight();;
             tvDateDeadline.setTextColor(ContextCompat.getColor(requireContext(),
                     overdue ? R.color.overdue_red : R.color.gray_medium));
 
@@ -352,6 +352,17 @@ public class DayOverviewFragment extends Fragment {
         TextView tvCat = card.findViewById(R.id.tvCategory);
         tvCat.setText(data.catName);
         tvCat.setTextColor(data.catColor);
+
+        TextView tvPlanDate = card.findViewById(R.id.tvPlanDate); // ID из вашей разметки item_plan.xml
+        if (task.originalDate != 0 && task.originalDate != data.displayDate) {
+            // Если дата изначальной привязки отличается от сегодняшней — показываем её
+            SimpleDateFormat sdf = new SimpleDateFormat("dd.MM", new Locale("ru"));
+            tvPlanDate.setText(sdf.format(new Date(task.originalDate)));
+            tvPlanDate.setVisibility(View.VISIBLE);
+        } else {
+            // Иначе скрываем
+            tvPlanDate.setVisibility(View.GONE);
+        }
 
         ImageView ivCheck = card.findViewById(R.id.ivCheckbox);
 
@@ -445,12 +456,14 @@ public class DayOverviewFragment extends Fragment {
         final String catName;
         final int catColor;
         final int layoutRes; // разметка блока: item_plan или item_deadline
+        final long displayDate;  // отрисовываемый день
 
-        CardData(Task task, String catName, int catColor, int layoutRes) {
+        CardData(Task task, String catName, int catColor, int layoutRes, long displayDate) {
             this.task = task;
             this.catName = catName;
             this.catColor = catColor;
             this.layoutRes = layoutRes;
+            this.displayDate = displayDate;
         }
     }
 

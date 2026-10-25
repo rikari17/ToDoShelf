@@ -260,6 +260,10 @@ public class NewTaskActivity extends AppCompatActivity {
                         existingTask.description = description;
                         existingTask.categoryId = selectedCategoryId;
                         existingTask.type = dbType;
+                        // Если это план, и дата изменилась вручную (пользователь выбрал другой день)
+                        if (dbType == 1 && existingTask.assignedDate != dbAssignedDate) {
+                            existingTask.originalDate = dbAssignedDate; // Считаем новый день "изначальным"
+                        }
                         existingTask.assignedDate = dbAssignedDate;
                         existingTask.autoMove = dbAutoMove;
                         // originalDate и isCompleted/isArchived не трогаем, они остаются как были
