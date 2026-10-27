@@ -329,7 +329,7 @@ public class DayOverviewFragment extends Fragment {
             TextView tvDateDeadline = card.findViewById(R.id.tvDeadlineDate);
             tvDateDeadline.setText("до " + dateStr);
 
-            boolean overdue = task.assignedDate < getTodayMidnight();;
+            boolean overdue = !task.isCompleted && task.assignedDate < getTodayMidnight();
             tvDateDeadline.setTextColor(ContextCompat.getColor(requireContext(),
                     overdue ? R.color.overdue_red : R.color.gray_medium));
 

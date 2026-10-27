@@ -45,7 +45,6 @@ public interface TaskDao {
             ") ORDER BY assignedDate ASC, title ASC")
     List<Task> getDeadlinesForDay(long date, long today);
 
-
     // Пометка выполненным: completedDate = день привязки (ФТ-1.1) или текущий день (ФТ-1.3)
     @Query("UPDATE tasks SET isCompleted = 1, completedDate = :completedDate WHERE id = :taskId")
     void completeTask(long taskId, long completedDate);
@@ -55,8 +54,12 @@ public interface TaskDao {
     void uncompleteTask(long taskId);
 
 
-    // --- Для раздела «Задачи» и «Категории» (правило: только isArchived == false) ---
+    // --- Для отображения Задач (тип 3) ---
     // ФТ-6.1: активные (невыполненные) задачи типа 3, сортировка по алфавиту (ФТ-6.2)
+    // Для вкладки «Задачи»: все неархивные задачи типа 3 (и выполненные, и нет), по алфавиту
+    @Query("SELECT * FROM tasks WHERE type = 3 AND isArchived = 0 ORDER BY title ASC")
+    List<Task> getNonArchivedTasks();
+
     @Query("SELECT * FROM tasks WHERE type = 3 AND isCompleted = 0 AND isArchived = 0 ORDER BY title ASC")
     List<Task> getActiveTasks(); // Для вкладки "Задачи"
 
@@ -66,6 +69,7 @@ public interface TaskDao {
 
     @Query("SELECT * FROM tasks WHERE categoryId = :categoryId AND isArchived = 0 ORDER BY type ASC, assignedDate ASC")
     List<Task> getTasksForCategory(long categoryId); // Для экрана категории
+
 
     // --- Для раздела «Архив» ---
     @Query("SELECT * FROM tasks WHERE isArchived = 1 ORDER BY completedDate DESC")
