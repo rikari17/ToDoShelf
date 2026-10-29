@@ -354,7 +354,7 @@ public class DayOverviewFragment extends Fragment {
         tvCat.setTextColor(data.catColor);
 
         TextView tvPlanDate = card.findViewById(R.id.tvPlanDate); // ID из вашей разметки item_plan.xml
-        if (task.originalDate != 0 && task.originalDate != data.displayDate) {
+        if (task.autoMove && task.originalDate != 0 && task.originalDate != data.displayDate) {
             // Если дата изначальной привязки отличается от сегодняшней — показываем её
             SimpleDateFormat sdf = new SimpleDateFormat("dd.MM", new Locale("ru"));
             tvPlanDate.setText(sdf.format(new Date(task.originalDate)));

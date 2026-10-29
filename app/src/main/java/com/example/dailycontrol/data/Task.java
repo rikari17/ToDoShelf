@@ -41,6 +41,13 @@ public class Task {
         this.autoMove = autoMove;
         this.isCompleted = false;
         this.isArchived = false;
-        this.originalDate = assignedDate;
+        // Автоопределение для установки originalDate
+        if (type == 1) {
+            // Для Плана оригинальная дата равна дате привязки
+            this.originalDate = assignedDate;
+        } else {
+            // Для Дедлайна и Задачи оригинальная дата не нужна (обнуляем)
+            this.originalDate = 0L;
+        }
     }
 }

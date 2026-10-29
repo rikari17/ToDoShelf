@@ -83,7 +83,7 @@ public class NewTaskActivity extends AppCompatActivity {
 
         // Если режим редактирования, меняем заголовок и показываем кнопку удаления
         if (isEditMode) {
-            tvTitle.setText("Редактирование задачи");
+            tvTitle.setText("Редактировать задачу");
             btnDelete.setVisibility(View.VISIBLE);
         }
 
@@ -252,21 +252,42 @@ public class NewTaskActivity extends AppCompatActivity {
             }
 
             executor.execute(() -> {
+                // Режим редактирования
                 if (isEditMode) {
-                    // РЕЖИМ РЕДАКТИРОВАНИЯ: берем существующую задачу и меняем поля
                     Task existingTask = db.taskDao().getTaskById(taskId);
                     if (existingTask != null) {
+                        // Запоминаем старую дату привязки до изменений
+                        long oldAssignedDate = existingTask.assignedDate;
+                        int oldType = existingTask.type; // Запоминаем, кем была задача ДО редактирования
+
                         existingTask.title = title;
                         existingTask.description = description;
                         existingTask.categoryId = selectedCategoryId;
+                        existingTask.autoMove = (dbType == 1) ? dbAutoMove : false; // Автоперенос только для планов
                         existingTask.type = dbType;
-                        // Если это план, и дата изменилась вручную (пользователь выбрал другой день)
-                        if (dbType == 1 && existingTask.assignedDate != dbAssignedDate) {
-                            existingTask.originalDate = dbAssignedDate; // Считаем новый день "изначальным"
+
+                        if (dbType == 3) {
+                            // Стала Задачей
+                            existingTask.assignedDate = 0L;
+                            existingTask.originalDate = 0L;
+                        } else if (dbType == 2) {
+                            // Стала Дедлайном
+                            existingTask.assignedDate = dbAssignedDate;
+                            existingTask.originalDate = 0L; // Для дедлайна не храним
+                        } else if (dbType == 1) {
+                            // Стала Планом
+                            existingTask.assignedDate = dbAssignedDate;
+
+                            if (oldType == 1 && oldAssignedDate != dbAssignedDate) {
+                                // Был планом, но дату поменяли руками -> сбрасываем историю
+                                existingTask.originalDate = dbAssignedDate;
+                            } else if (oldType != 1) {
+                                // Был дедлайном/задачей, а стал планом -> дата привязки становится изначальной
+                                existingTask.originalDate = dbAssignedDate;
+                            }
+                            // Если oldType == 1 и дата не менялась — originalDate НЕ ТРОГАЕМ (сохраняем историю)
                         }
-                        existingTask.assignedDate = dbAssignedDate;
-                        existingTask.autoMove = dbAutoMove;
-                        // originalDate и isCompleted/isArchived не трогаем, они остаются как были
+
                         db.taskDao().updateTask(existingTask);
                     }
                 } else {

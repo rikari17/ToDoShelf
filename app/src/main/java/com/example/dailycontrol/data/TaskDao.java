@@ -49,8 +49,8 @@ public interface TaskDao {
     @Query("UPDATE tasks SET isCompleted = 1, completedDate = :completedDate WHERE id = :taskId")
     void completeTask(long taskId, long completedDate);
 
-    // Снятие отметки выполнения (ФТ-2.9)
-    @Query("UPDATE tasks SET isCompleted = 0, completedDate = NULL WHERE id = :taskId")
+    // Снятие отметки выполнения
+    @Query("UPDATE tasks SET isCompleted = 0, completedDate = NULL, isArchived = 0 WHERE id = :taskId")
     void uncompleteTask(long taskId);
 
 
