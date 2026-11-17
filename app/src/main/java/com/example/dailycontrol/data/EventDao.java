@@ -25,6 +25,10 @@ public interface EventDao {
     Event getEventById(long id);
 
     // --- Для раздела «Обзор дня» ---
+    // Берем все события, которые начались в этот день или раньше (для повторений потом)
+    @Query("SELECT * FROM events WHERE eventDate <= :date")
+    List<Event> getEventsUpToDate(long date);
+
     // Все события на выбранный день
     @Query("SELECT * FROM events WHERE eventDate = :date ORDER BY startTime ASC")
     List<Event> getEventsForDay(long date);

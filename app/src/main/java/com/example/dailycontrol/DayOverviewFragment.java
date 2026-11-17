@@ -14,6 +14,7 @@ import android.view.ViewGroup;
 import android.widget.ImageView;
 import android.widget.LinearLayout;
 import android.widget.TextView;
+import android.widget.Toast;
 
 import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
@@ -24,6 +25,7 @@ import com.example.dailycontrol.data.AppDatabase;
 import com.example.dailycontrol.data.Category;
 import com.example.dailycontrol.data.ColorPair;
 import com.example.dailycontrol.data.Task;
+import com.example.dailycontrol.data.Event;
 import com.google.android.material.card.MaterialCardView;
 
 import java.text.SimpleDateFormat;
@@ -37,9 +39,11 @@ import java.util.concurrent.Executors;
 
 public class DayOverviewFragment extends Fragment {
 
-    // Разметки для отображения блоков: план -> item_plan, дедлайн -> item_deadline
+    // Разметки для отображения блоков
     private static final int LAYOUT_PLAN = R.layout.item_plan;
     private static final int LAYOUT_DEADLINE = R.layout.item_deadline;
+    private static final int LAYOUT_EVENT_WITH_TIME = R.layout.item_event_with_time;
+    private static final int LAYOUT_EVENT_WITHOUT_TIME = R.layout.item_event_without_time;
 
     private LinearLayout weekDaysContainer;
     private LinearLayout eventsContainer;
@@ -214,33 +218,64 @@ public class DayOverviewFragment extends Fragment {
         final long todayMidnight = getTodayMidnight();
 
         executor.execute(() -> {
-            // Обслуживание — от сегодня
+            // 1. Обслуживание задач
             db.taskDao().autoMovePlans(todayMidnight);
             long threshold = todayMidnight - 3L * 24 * 60 * 60 * 1000;
             db.taskDao().archiveOldTasks(threshold);
 
-            // Выборки — свои методы для обзора
-            List<Task> plans          = db.taskDao().getPlansForDay(dateInMillis);
+            // 2. Запросы к БД
+            List<Task> plans = db.taskDao().getPlansForDay(dateInMillis);
             List<Task> completedForDay = db.taskDao().getCompletedForDay(dateInMillis);
-            List<Task> deadlines      = db.taskDao().getDeadlinesForDay(dateInMillis, todayMidnight);
+            List<Task> deadlines = db.taskDao().getDeadlinesForDay(dateInMillis, todayMidnight);
+
+            // 🆕 Запрашиваем события (все, что начались до этого дня включительно)
+            List<Event> allEvents = db.eventDao().getEventsUpToDate(dateInMillis);
 
             List<SectionData> sections = new ArrayList<>();
 
-            // 1. Планы: только невыполненные (в выборке все планы дня; фильтр по isCompleted)
+            // ================= СОБЫТИЯ =================
+            List<CardData> scheduleCards = new ArrayList<>();
+            List<CardData> eventCards = new ArrayList<>();
+
+            for (Event event : allEvents) {
+                if (isEventHappeningOn(event, dateInMillis)) {
+                    if (event.hasTime) {
+                        scheduleCards.add(buildEventCard(event, LAYOUT_EVENT_WITH_TIME, dateInMillis));
+                    } else {
+                        eventCards.add(buildEventCard(event, LAYOUT_EVENT_WITHOUT_TIME, dateInMillis));
+                    }
+                }
+            }
+
+            // Сортировка: со временем — по времени начала, без времени — по алфавиту
+            scheduleCards.sort((c1, c2) -> {
+                String t1 = c1.event.startTime != null ? c1.event.startTime : "00:00";
+                String t2 = c2.event.startTime != null ? c2.event.startTime : "00:00";
+                return t1.compareTo(t2);
+            });
+            eventCards.sort((c1, c2) -> c1.event.title.compareToIgnoreCase(c2.event.title));
+
+            // Объединяем расписание и обычные события в один блок
+            List<CardData> allEventCards = new ArrayList<>();
+            allEventCards.addAll(scheduleCards); // Сначала со временем
+            allEventCards.addAll(eventCards);    // Потом без времени
+            if (!allEventCards.isEmpty()) sections.add(new SectionData("События", allEventCards));
+
+            // ================= ПЛАНЫ =================
             List<CardData> planCards = new ArrayList<>();
             for (Task task : plans) {
                 if (!task.isCompleted) planCards.add(buildCard(task, LAYOUT_PLAN, dateInMillis));
             }
             if (!planCards.isEmpty()) sections.add(new SectionData("Планы", planCards));
 
-            // 2. Выполненные: правило 1 уже в SQL (completedDate = dateInMillis)
+            // ================= ВЫПОЛНЕННЫЕ =================
             List<CardData> completedCards = new ArrayList<>();
             for (Task task : completedForDay) {
                 completedCards.add(buildCard(task, layoutForType(task), dateInMillis));
             }
             if (!completedCards.isEmpty()) sections.add(new SectionData("Выполненные", completedCards));
 
-            // 3. Дедлайны: выборка уже даёт правила 2 и 3 (и только isCompleted = 0)
+            // ================= ДЕДЛАЙНЫ =================
             List<CardData> deadlineCards = new ArrayList<>();
             for (Task task : deadlines) {
                 deadlineCards.add(buildCard(task, LAYOUT_DEADLINE, dateInMillis));
@@ -303,15 +338,73 @@ public class DayOverviewFragment extends Fragment {
         }
 
         // Заголовки разделов не отображаются — различие только во внутреннем порядке (ФТ-4.6)
-        for (SectionData section : sections) {
+        for (int i = 0; i < sections.size(); i++) {
+            SectionData section = sections.get(i);
+
+            // 1. Отрисовка карточек текущей секции
             for (CardData data : section.cards) {
                 eventsContainer.addView(buildCardView(data));
+            }
+
+            // 2. Линия разделитель, если это не последняя секция
+            if (i < sections.size() - 1) {
+                View divider = new View(getContext());
+                LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(
+                        LinearLayout.LayoutParams.MATCH_PARENT,
+                        1 // Высота 1dp (можно использовать TypedValue для плотности пикселей)
+                );
+
+                // Отступы сверху и снизу для красоты (чтобы линии не липли к карточкам)
+                params.setMargins(0, 0, 0, 12);
+                divider.setLayoutParams(params);
+
+                // Цвет линии берем из темы
+                divider.setBackgroundColor(resolveColor(com.google.android.material.R.attr.colorOnSurfaceVariant));
+
+                eventsContainer.addView(divider);
             }
         }
     }
 
     // Создает View одной карточки по разметке, соответствующей блоку (item_plan / item_deadline)
     private View buildCardView(CardData data) {
+
+        // 1. Отрисовка события со временем (Расписание)
+        if (data.layoutRes == LAYOUT_EVENT_WITH_TIME) {
+            View card = LayoutInflater.from(getContext()).inflate(R.layout.item_event_with_time, eventsContainer, false);
+
+            // Название
+            ((TextView) card.findViewById(R.id.tvEventTitle)).setText(data.event.title);
+
+            // 🆕 Выводим время начала (tvStartTime) и окончания (tvEndTime)
+            TextView tvStart = card.findViewById(R.id.tvStartTime);
+            TextView tvEnd = card.findViewById(R.id.tvEndTime);
+
+            tvStart.setText(data.event.startTime != null ? data.event.startTime : "");
+            tvEnd.setText(data.event.endTime != null ? data.event.endTime : "");
+
+            // Категория
+            TextView tvCat = card.findViewById(R.id.tvCategory);
+            tvCat.setText(data.catName);
+            tvCat.setTextColor(data.catColor);
+
+            card.setOnClickListener(v -> openEditEvent(data.event.id));
+            return card;
+        }
+
+        // 2. Отрисовка события без времени
+        if (data.layoutRes == LAYOUT_EVENT_WITHOUT_TIME) {
+            View card = LayoutInflater.from(getContext()).inflate(R.layout.item_event_without_time, eventsContainer, false);
+            ((TextView) card.findViewById(R.id.tvEventTitle)).setText(data.event.title);
+
+            TextView tvCat = card.findViewById(R.id.tvCategory);
+            tvCat.setText(data.catName);
+            tvCat.setTextColor(data.catColor);
+
+            card.setOnClickListener(v -> openEditEvent(data.event.id));
+            return card;
+        }
+
         Task task = data.task;
 
         // Отрисовка дедлайна — разметка item_deadline
@@ -450,16 +543,35 @@ public class DayOverviewFragment extends Fragment {
         startActivity(intent);
     }
 
+    private void openEditEvent(long eventId) {
+        Intent intent = new Intent(requireContext(), NewEventActivity.class);
+        intent.putExtra("EVENT_ID", eventId);
+        startActivity(intent);
+    }
+
     // Вспомогательные классы: данные карточки и секции, подготовленные в фоновом потоке
     private static class CardData {
-        final Task task;
+        final Task task;   // для планов, дедлайнов, задач
+        final Event event; // для событий
         final String catName;
         final int catColor;
-        final int layoutRes; // разметка блока: item_plan или item_deadline
-        final long displayDate;  // отрисовываемый день
+        final int layoutRes;
+        final long displayDate;
 
+        // Конструктор для Задач
         CardData(Task task, String catName, int catColor, int layoutRes, long displayDate) {
             this.task = task;
+            this.event = null;
+            this.catName = catName;
+            this.catColor = catColor;
+            this.layoutRes = layoutRes;
+            this.displayDate = displayDate;
+        }
+
+        // Конструктор для Событий
+        CardData(Event event, String catName, int catColor, int layoutRes, long displayDate) {
+            this.task = null;
+            this.event = event;
             this.catName = catName;
             this.catColor = catColor;
             this.layoutRes = layoutRes;
@@ -484,5 +596,46 @@ public class DayOverviewFragment extends Fragment {
         c.set(Calendar.SECOND, 0);
         c.set(Calendar.MILLISECOND, 0);
         return c.getTimeInMillis();
+    }
+
+    // Проверка, попадает ли событие на выбранный день (с учетом повторений)
+    private boolean isEventHappeningOn(Event event, long targetDateMillis) {
+        if (event.recurrenceType == 0) return event.eventDate == targetDateMillis;
+
+        Calendar startCal = Calendar.getInstance();
+        startCal.setTimeInMillis(event.eventDate);
+
+        Calendar targetCal = Calendar.getInstance();
+        targetCal.setTimeInMillis(targetDateMillis);
+
+        if (targetCal.before(startCal) && !isSameDay(startCal, targetCal)) return false;
+
+        long diffInMillis = targetDateMillis - event.eventDate;
+        long diffInDays = diffInMillis / (1000 * 60 * 60 * 24);
+
+        switch (event.recurrenceType) {
+            case 1: return true; // Каждый день
+            case 2: return diffInDays % 2 == 0; // Через день
+            case 3: return startCal.get(Calendar.DAY_OF_WEEK) == targetCal.get(Calendar.DAY_OF_WEEK); // Каждую неделю
+            case 4: return startCal.get(Calendar.DAY_OF_WEEK) == targetCal.get(Calendar.DAY_OF_WEEK) && (diffInDays / 7) % 2 == 0; // Каждые две недели
+            default: return false;
+        }
+    }
+
+    // Собирает данные карточки события (цвет категории)
+    private CardData buildEventCard(Event event, int layoutRes, long displayDate) {
+        Category category = db.categoryDao().getCategoryById(event.categoryId);
+        String catName = (category != null) ? category.name : "Без категории";
+        int catColor = Color.parseColor("#757575");
+
+        if (category != null) {
+            ColorPair cp = db.colorPairDao().getColorPairById(category.colorPairId);
+            if (cp != null) {
+                try {
+                    catColor = Color.parseColor(cp.colorDark);
+                } catch (IllegalArgumentException ignored) {}
+            }
+        }
+        return new CardData(event, catName, catColor, layoutRes, displayDate);
     }
 }

@@ -4,9 +4,9 @@
 
     <application
         android:allowBackup="true"
-        android:icon="@mipmap/ic_launcher"
+        android:icon="@drawable/app_logo"
         android:label="@string/app_name"
-        android:roundIcon="@mipmap/ic_launcher_round"
+        android:roundIcon="@drawable/app_logo"
         android:supportsRtl="true"
         android:theme="@style/Theme.DailyControl">
 
@@ -23,6 +23,12 @@
         <!-- Вложенная Activity для создания новой задачи -->
         <activity
             android:name=".NewTaskActivity"
+            android:exported="false"
+            android:theme="@style/Theme.DailyControl" />
+
+        <!-- Вложенная Activity для редактирования события -->
+        <activity
+            android:name=".NewEventActivity"
             android:exported="false"
             android:theme="@style/Theme.DailyControl" />
 

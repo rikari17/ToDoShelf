@@ -64,7 +64,6 @@ public class MainActivity extends AppCompatActivity {
         FloatingActionButton fabAdd = findViewById(R.id.fab);
         fabAdd.setOnClickListener(v -> {
             PopupMenu popupMenu = new PopupMenu(this, v);
-            // ЭТА СТРОЧКА ГОВОРИТ МЕНЮ ВЫРАВНИВАТЬСЯ ПО ПРАВОМУ КРАЮ КНОПКИ
             popupMenu.setGravity(Gravity.END);
             popupMenu.getMenuInflater().inflate(R.menu.add_menu, popupMenu.getMenu());
 
@@ -75,7 +74,8 @@ public class MainActivity extends AppCompatActivity {
                     startActivity(new Intent(MainActivity.this, NewTaskActivity.class));
                     return true;
                 } else if (item.getItemId() == R.id.action_new_event) {
-                    // TODO: Открыть окно создания события
+                    // Открыть окно создания события
+                    startActivity(new Intent(MainActivity.this, NewEventActivity.class));
                     return true;
                 }
                 return false;
