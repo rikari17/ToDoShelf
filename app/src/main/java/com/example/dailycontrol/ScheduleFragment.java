@@ -23,6 +23,8 @@ import com.example.dailycontrol.data.ColorPair;
 import java.util.List;
 import java.util.concurrent.Executor;
 import java.util.concurrent.Executors;
+import android.os.Handler;
+import android.os.Looper;
 
 public class ScheduleFragment extends Fragment {
 
@@ -42,6 +44,15 @@ public class ScheduleFragment extends Fragment {
     private AppDatabase db;
     private Executor executor = Executors.newSingleThreadExecutor();
 
+    private Handler timeHandler = new Handler(android.os.Looper.getMainLooper());
+    private Runnable updateTimeRunnable;
+
+    private View currentTimeLine;
+    private View currentTimeBall;
+    private int currentTimeColor;
+    private int ballSizePx;
+    private android.widget.ScrollView scheduleScrollView;
+
     @Nullable
     @Override
     public View onCreateView(@NonNull LayoutInflater inflater, @Nullable ViewGroup container, @Nullable Bundle savedInstanceState) {
@@ -57,6 +68,8 @@ public class ScheduleFragment extends Fragment {
         daysGrid = view.findViewById(R.id.daysGrid);
         eventsOverlay = view.findViewById(R.id.eventsOverlay);
 
+        scheduleScrollView = view.findViewById(R.id.scheduleScrollView);
+
         float scale = getResources().getDisplayMetrics().density;
         hourHeightPx = (int) (HOUR_HEIGHT_DP * scale + 0.5f);
 
@@ -70,12 +83,14 @@ public class ScheduleFragment extends Fragment {
             selectedDate.add(Calendar.DAY_OF_MONTH, -7);
             drawWeekDays();
             loadEventsForWeek();
+            updateCurrentTimeIndicator();
         });
 
         btnNextWeek.setOnClickListener(v -> {
             selectedDate.add(Calendar.DAY_OF_MONTH, 7);
             drawWeekDays();
             loadEventsForWeek();
+            updateCurrentTimeIndicator();
         });
 
         // Меняем заголовок на "Расписание"
@@ -87,6 +102,7 @@ public class ScheduleFragment extends Fragment {
         drawWeekDays();
         drawGrid();
         loadEventsForWeek();  // вызов загрузки данных
+        scheduleScrollView.post(this::scrollToCurrentTime);
         return view;
     }
 
@@ -94,6 +110,13 @@ public class ScheduleFragment extends Fragment {
     public void onResume() {
         super.onResume();
         loadEventsForWeek();
+        startCurrentTimeUpdates();
+    }
+
+    @Override
+    public void onPause() {
+        super.onPause();
+        stopCurrentTimeUpdates(); // Останавливаем, чтобы не тратить ресурсы
     }
 
     private void drawWeekDays() {
@@ -257,6 +280,10 @@ public class ScheduleFragment extends Fragment {
                 vLine.setBackgroundColor(lineColor);
                 daysGrid.addView(vLine);
             }
+
+            setupCurrentTimeIndicator();
+            updateCurrentTimeIndicator();
+
         });
     }
 
@@ -278,8 +305,19 @@ public class ScheduleFragment extends Fragment {
             List<Event> allEvents = db.eventDao().getEventsUpToDate(endOfWeek);
 
             // Очищаем старые события в UI потоке
+            // Очищаем старые события в UI потоке, но сохраняем линию и шарик времени
             if (!isAdded()) return;
-            requireActivity().runOnUiThread(() -> eventsOverlay.removeAllViews());
+            requireActivity().runOnUiThread(() -> {
+                // Проходим с конца, чтобы безопасно удалять элементы из списка
+                for (int i = eventsOverlay.getChildCount() - 1; i >= 0; i--) {
+                    View child = eventsOverlay.getChildAt(i);
+                    // Если это НЕ линия и НЕ шарик, удаляем (это старое событие)
+                    if (!"CURRENT_TIME_LINE".equals(child.getTag()) &&
+                            !"CURRENT_TIME_BALL".equals(child.getTag())) {
+                        eventsOverlay.removeViewAt(i);
+                    }
+                }
+            });
 
             // Проходим по каждому дню недели (от пн до вс)
             for (int dayIndex = 0; dayIndex < 7; dayIndex++) {
@@ -416,5 +454,180 @@ public class ScheduleFragment extends Fragment {
             return androidx.core.content.ContextCompat.getColor(requireContext(), value.resourceId);
         }
         return value.data;
+    }
+
+    // Инициализация видов линии и шарика (вызывать при отрисовке сетки)
+    private void setupCurrentTimeIndicator() {
+        // Очищаем предыдущие виды, если они есть (на случай перерисовки сетки)
+        if (currentTimeLine != null && currentTimeLine.getParent() != null) {
+            ((ViewGroup) currentTimeLine.getParent()).removeView(currentTimeLine);
+        }
+        if (currentTimeBall != null && currentTimeBall.getParent() != null) {
+            ((ViewGroup) currentTimeBall.getParent()).removeView(currentTimeBall);
+        }
+
+        // Получаем цвет из темы (без хардкода)
+        currentTimeColor = resolveColor(com.google.android.material.R.attr.colorOnPrimaryContainer);
+
+        // Размер шарика в пикселях (12dp)
+        ballSizePx = (int) (8 * getResources().getDisplayMetrics().density);
+
+        // 1. Создаем линию
+        currentTimeLine = new View(getContext());
+        currentTimeLine.setTag("CURRENT_TIME_LINE");
+        currentTimeLine.setBackgroundColor(currentTimeColor);
+        // Используем FrameLayout.LayoutParams, так как добавляем в eventsOverlay
+        android.widget.FrameLayout.LayoutParams lineParams = new android.widget.FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, 3); // Ширина будет установлена динамически, высота 3px как у основных линий
+        currentTimeLine.setLayoutParams(lineParams);
+        currentTimeLine.setZ(100f);
+        currentTimeLine.setOutlineProvider(null);
+        eventsOverlay.addView(currentTimeLine);
+
+        // 2. Создаем шарик
+        currentTimeBall = new View(getContext());
+        currentTimeBall.setTag("CURRENT_TIME_BALL");
+        GradientDrawable ballDrawable = new GradientDrawable();
+        ballDrawable.setShape(GradientDrawable.OVAL);
+        ballDrawable.setColor(currentTimeColor);
+        currentTimeBall.setBackground(ballDrawable);
+
+        android.widget.FrameLayout.LayoutParams ballParams = new android.widget.FrameLayout.LayoutParams(ballSizePx, ballSizePx);
+        currentTimeBall.setLayoutParams(ballParams);
+        currentTimeBall.setZ(101f);
+        currentTimeBall.setOutlineProvider(null);
+        eventsOverlay.addView(currentTimeBall);
+    }
+
+    // Обновление позиции линии и шарика
+    private void updateCurrentTimeIndicator() {
+        if (currentTimeLine == null || currentTimeBall == null || getContext() == null || daysGrid.getWidth() == 0) return;
+
+        Calendar now = Calendar.getInstance();
+
+        // Определяем границы текущей отображаемой недели
+        Calendar weekStart = (Calendar) selectedDate.clone();
+        weekStart.set(Calendar.DAY_OF_WEEK, Calendar.MONDAY);
+        weekStart.set(Calendar.HOUR_OF_DAY, 0);
+        weekStart.set(Calendar.MINUTE, 0);
+        weekStart.set(Calendar.SECOND, 0);
+        weekStart.set(Calendar.MILLISECOND, 0);
+
+        Calendar weekEnd = (Calendar) weekStart.clone();
+        weekEnd.add(Calendar.DAY_OF_MONTH, 7);
+
+        // Если текущее время вне отображаемой недели, скрываем индикатор
+        if (now.before(weekStart) || now.after(weekEnd)) {
+            currentTimeLine.setVisibility(View.GONE);
+            currentTimeBall.setVisibility(View.GONE);
+            return;
+        }
+
+        currentTimeLine.setVisibility(View.VISIBLE);
+        currentTimeBall.setVisibility(View.VISIBLE);
+
+        // Рассчитываем позицию по Y (в минутах от начала суток)
+        int currentMinutes = now.get(Calendar.HOUR_OF_DAY) * 60 + now.get(Calendar.MINUTE);
+        int topMargin = (int) ((currentMinutes / 60f) * hourHeightPx);
+
+        // Обновляем линию: растягиваем на всю ширину родителя (MATCH_PARENT) без отступов
+        android.widget.FrameLayout.LayoutParams lineParams = (android.widget.FrameLayout.LayoutParams) currentTimeLine.getLayoutParams();
+        lineParams.width = ViewGroup.LayoutParams.MATCH_PARENT;
+        lineParams.leftMargin = 0;
+        lineParams.topMargin = topMargin;
+        currentTimeLine.setLayoutParams(lineParams);
+
+        // Вычисляем размеры и отступы сетки (точно так же, как в drawGrid и drawEventOnGrid)
+        int totalWidth = daysGrid.getWidth();
+        int outerMarginLeft = (int) (6 * getResources().getDisplayMetrics().density);
+        int outerMarginRight = (int) (26 * getResources().getDisplayMetrics().density);
+        int usableWidth = totalWidth - (outerMarginRight + outerMarginLeft);
+        int columnWidth = usableWidth / 7;
+
+        // Рассчитываем индекс текущего дня (0 = Пн, 1 = Вт, ..., 6 = Вс)
+        int dayOfWeek = now.get(Calendar.DAY_OF_WEEK);
+        int todayIndex = (dayOfWeek == Calendar.SUNDAY) ? 6 : dayOfWeek - Calendar.MONDAY;
+
+        // Левая граница колонки текущего дня
+        int dayLeftBoundary = outerMarginLeft + (todayIndex * columnWidth);
+
+        // Обновляем шарик
+        android.widget.FrameLayout.LayoutParams ballParams = (android.widget.FrameLayout.LayoutParams) currentTimeBall.getLayoutParams();
+        // Центрируем шарик относительно левой границы колонки
+        ballParams.leftMargin = dayLeftBoundary - (ballSizePx / 2);
+        // Центрируем шарик по вертикали относительно линии (толщина линии 3px, +1 для визуальной компенсации)
+        ballParams.topMargin = topMargin - (ballSizePx / 2) + 1;
+        currentTimeBall.setLayoutParams(ballParams);
+
+    }
+
+    // Запуск периодического обновления
+    private void startCurrentTimeUpdates() {
+        stopCurrentTimeUpdates(); // На всякий случай очищаем предыдущий
+
+        updateTimeRunnable = new Runnable() {
+            @Override
+            public void run() {
+                if (!isAdded()) return;
+
+                updateCurrentTimeIndicator();
+
+                // Вычисляем задержку до начала СЛЕДУЮЩЕЙ минуты для идеальной синхронизации
+                long nowMs = System.currentTimeMillis();
+                long nextMinuteMs = ((nowMs / 60000) + 1) * 60000;
+                long delay = nextMinuteMs - nowMs;
+
+                timeHandler.postDelayed(this, delay);
+            }
+        };
+
+        // Первый запуск сразу, чтобы не ждать минуту
+        timeHandler.post(updateTimeRunnable);
+    }
+
+    // Перемещение экрана к текущему времени при открытии
+    private void scrollToCurrentTime() {
+        if (scheduleScrollView == null) return;
+
+        Calendar now = Calendar.getInstance();
+
+        // Границы текущей отображаемой недели
+        Calendar weekStart = (Calendar) selectedDate.clone();
+        weekStart.set(Calendar.DAY_OF_WEEK, Calendar.MONDAY);
+        weekStart.set(Calendar.HOUR_OF_DAY, 0);
+        weekStart.set(Calendar.MINUTE, 0);
+        weekStart.set(Calendar.SECOND, 0);
+        weekStart.set(Calendar.MILLISECOND, 0);
+
+        Calendar weekEnd = (Calendar) weekStart.clone();
+        weekEnd.add(Calendar.DAY_OF_MONTH, 7);
+
+        // Если вдруг открыли не текущую неделю — прыгаем на 8 утра (рабочий день)
+        // чтобы не показывать пустую сетку сверху
+        if (now.before(weekStart) || now.after(weekEnd)) {
+            int morningY = (int) ((8 / 60f) * hourHeightPx * 60); // 8 часов
+            scheduleScrollView.scrollTo(0, morningY);
+            return;
+        }
+
+        // Y-координата линии текущего времени (та же формула, что и в updateCurrentTimeIndicator)
+        int currentMinutes = now.get(Calendar.HOUR_OF_DAY) * 60 + now.get(Calendar.MINUTE);
+        int targetY = (int) ((currentMinutes / 60f) * hourHeightPx);
+
+        // Отступ сверху: 1/4 высоты экрана, но с fallback на ~2 часа,
+        // если ScrollView ещё не отмерил высоту (защита от getHeight()==0)
+        int screenHeight = scheduleScrollView.getHeight();
+        int offset = (screenHeight > 0) ? screenHeight / 4 : (int) (2 * hourHeightPx);
+        int finalScrollY = Math.max(0, targetY - offset);
+
+        scheduleScrollView.scrollTo(0, finalScrollY);
+    }
+
+    // Остановка обновлений
+    private void stopCurrentTimeUpdates() {
+        if (updateTimeRunnable != null) {
+            timeHandler.removeCallbacks(updateTimeRunnable);
+            updateTimeRunnable = null;
+        }
     }
 }
