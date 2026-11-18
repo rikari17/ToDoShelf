@@ -1,12 +1,55 @@
 <?xml version="1.0" encoding="utf-8"?>
-<FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
     android:layout_width="match_parent"
-    android:layout_height="match_parent">
+    android:layout_height="match_parent"
+    android:orientation="vertical"
+    android:background="?attr/colorSurface">
 
-    <ImageView
+    <!-- Вставляем ту же верхнюю панель, что и в Обзоре дня -->
+    <include layout="@layout/layout_top_bar" />
+
+    <!-- Сетка расписания -->
+    <ScrollView
         android:layout_width="match_parent"
-        android:layout_height="match_parent"
-        android:src="@drawable/bg_banter"
-        android:scaleType="centerCrop"
-        android:contentDescription="Заглушка экрана" />
-</FrameLayout>
+        android:layout_height="0dp"
+        android:layout_weight="1"
+        android:fillViewport="true">
+
+        <RelativeLayout
+            android:id="@+id/scheduleContainer"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:paddingBottom="16dp">
+
+            <!-- Слой 1: Часы и горизонтальные линии -->
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:orientation="horizontal">
+
+                <!-- Колонка с часами (00:00 - 23:00) -->
+                <LinearLayout
+                    android:id="@+id/hoursColumn"
+                    android:layout_width="20dp"
+                    android:layout_height="wrap_content"
+                    android:orientation="vertical" />
+
+                <!-- Сетка с линиями -->
+                <RelativeLayout
+                    android:id="@+id/daysGrid"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content">
+                    <!-- Линии будут добавлены программно -->
+                </RelativeLayout>
+            </LinearLayout>
+
+            <!-- Слой 2: Сами события (накладываются поверх линий) -->
+            <FrameLayout
+                android:id="@+id/eventsOverlay"
+                android:layout_width="match_parent"
+                android:layout_height="match_parent"
+                android:layout_marginStart="20dp" />
+
+        </RelativeLayout>
+    </ScrollView>
+</LinearLayout>
