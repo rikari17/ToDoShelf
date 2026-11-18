@@ -62,7 +62,7 @@ public class DayOverviewFragment extends Fragment {
     public View onCreateView(@NonNull LayoutInflater inflater, @Nullable ViewGroup container, @Nullable Bundle savedInstanceState) {
         View view = inflater.inflate(R.layout.fragment_day_overview, container, false);
 
-        // 🆕 Инициализация БД
+        // Инициализация БД
         db = AppDatabase.getInstance(requireContext());
         executor = Executors.newSingleThreadExecutor();
 
@@ -105,13 +105,18 @@ public class DayOverviewFragment extends Fragment {
         drawWeekDays();
         updateDateDisplay();
 
-        // 🆕 Загружаем реальные задачи вместо тестовых
+        // Загружаем реальные задачи вместо тестовых
         loadTasksForDay();
+
+        // Слушаем сигнал обновления от нижней шторки
+        getParentFragmentManager().setFragmentResultListener("REQUEST_REFRESH", getViewLifecycleOwner(), (requestKey, result) -> {
+            loadTasksForDay(); // Мгновенно перезагружаем список
+        });
 
         return view;
     }
 
-    // 🆕 ВЫЗЫВАЕТСЯ ПРИ ВОЗВРАТЕ НА ЭКРАН (например, после сохранения/удаления задачи)
+    // ВЫЗЫВАЕТСЯ ПРИ ВОЗВРАТЕ НА ЭКРАН (например, после сохранения/удаления задачи)
     @Override
     public void onResume() {
         super.onResume();
@@ -364,6 +369,9 @@ public class DayOverviewFragment extends Fragment {
                 eventsContainer.addView(divider);
             }
         }
+
+        // Финальный пустой отступ внизу после всех задач
+        addBottomSpacer();
     }
 
     // Создает View одной карточки по разметке, соответствующей блоку (item_plan / item_deadline)
@@ -536,17 +544,18 @@ public class DayOverviewFragment extends Fragment {
         });
     }
 
-    // Открытие экрана редактирования
+    // Открытие промежуточного экрана перед редактированием задачи
     private void openEditTask(long taskId) {
-        Intent intent = new Intent(requireContext(), NewTaskActivity.class);
-        intent.putExtra("TASK_ID", taskId);
-        startActivity(intent);
+        ItemDetailsBottomSheetFragment sheet =
+                ItemDetailsBottomSheetFragment.newInstance(taskId, false);
+        sheet.show(getParentFragmentManager(), "ItemDetailsBottomSheet");
     }
 
+    // Открытие промежуточного экрана перед редактированием события
     private void openEditEvent(long eventId) {
-        Intent intent = new Intent(requireContext(), NewEventActivity.class);
-        intent.putExtra("EVENT_ID", eventId);
-        startActivity(intent);
+        ItemDetailsBottomSheetFragment sheet =
+                ItemDetailsBottomSheetFragment.newInstance(eventId, true);
+        sheet.show(getParentFragmentManager(), "ItemDetailsBottomSheet");
     }
 
     // Вспомогательные классы: данные карточки и секции, подготовленные в фоновом потоке
@@ -637,5 +646,20 @@ public class DayOverviewFragment extends Fragment {
             }
         }
         return new CardData(event, catName, catColor, layoutRes, displayDate);
+    }
+
+    // Добавляет пустой отступ внизу, равный половине 50dp
+    private void addBottomSpacer() {
+        View spacer = new View(getContext());
+
+        // 50dp — это ровно половина от HOUR_HEIGHT_DP (100dp) из ScheduleFragment
+        int halfHourHeightPx = (int) (62 * getResources().getDisplayMetrics().density);
+
+        LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                halfHourHeightPx
+        );
+        spacer.setLayoutParams(params);
+        eventsContainer.addView(spacer);
     }
 }

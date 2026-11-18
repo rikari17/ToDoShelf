@@ -52,6 +52,11 @@ public class TasksFragment extends Fragment implements TaskAdapter.OnTaskClickLi
         adapter = new TaskAdapter(this);
         recyclerView.setAdapter(adapter);
 
+        // Слушаем сигнал обновления от нижней шторки
+        getParentFragmentManager().setFragmentResultListener("REQUEST_REFRESH", getViewLifecycleOwner(), (requestKey, result) -> {
+            loadTasks(); // Мгновенно перезагружаем список задач
+        });
+
         return view;
     }
 
@@ -109,10 +114,10 @@ public class TasksFragment extends Fragment implements TaskAdapter.OnTaskClickLi
 
     @Override
     public void onTaskClick(Task task) {
-        // Переход в экран редактирования задачи
-        Intent intent = new Intent(requireContext(), NewTaskActivity.class);
-        intent.putExtra("TASK_ID", task.id);
-        startActivity(intent);
+        // Промежуточный экран с информацией о задаче перед редактированием
+        ItemDetailsBottomSheetFragment sheet =
+                ItemDetailsBottomSheetFragment.newInstance(task.id, false);
+        sheet.show(getParentFragmentManager(), "ItemDetailsBottomSheet");
     }
 
     @Override

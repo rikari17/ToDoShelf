@@ -103,6 +103,12 @@ public class ScheduleFragment extends Fragment {
         drawGrid();
         loadEventsForWeek();  // вызов загрузки данных
         scheduleScrollView.post(this::scrollToCurrentTime);
+
+        // Слушаем сигнал обновления от нижней шторки
+        getParentFragmentManager().setFragmentResultListener("REQUEST_REFRESH", getViewLifecycleOwner(), (requestKey, result) -> {
+            loadEventsForWeek(); // Мгновенно перезагружаем события для текущей недели
+        });
+
         return view;
     }
 
@@ -431,9 +437,10 @@ public class ScheduleFragment extends Fragment {
             });
 
             eventView.setOnClickListener(v -> {
-                android.content.Intent intent = new android.content.Intent(requireContext(), NewEventActivity.class);
-                intent.putExtra("EVENT_ID", event.id);
-                startActivity(intent);
+                // Промежуточный экран с информацией о событии перед редактированием
+                ItemDetailsBottomSheetFragment sheet =
+                        ItemDetailsBottomSheetFragment.newInstance(event.id, true);
+                sheet.show(getParentFragmentManager(), "ItemDetailsBottomSheet");
             });
 
         } catch (Exception e) {
