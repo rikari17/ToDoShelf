@@ -116,7 +116,7 @@ public class DayOverviewFragment extends Fragment {
         return view;
     }
 
-    // ВЫЗЫВАЕТСЯ ПРИ ВОЗВРАТЕ НА ЭКРАН (например, после сохранения/удаления задачи)
+    // Вызывается при возврате на экран
     @Override
     public void onResume() {
         super.onResume();

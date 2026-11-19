@@ -22,5 +22,5 @@ dependencyResolutionManagement {
     }
 }
 
-rootProject.name = "DailyControl"
+rootProject.name = "ToDoShelf"
 include(":app")
