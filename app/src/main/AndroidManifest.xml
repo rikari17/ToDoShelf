@@ -32,6 +32,12 @@
             android:exported="false"
             android:theme="@style/Theme.DailyControl" />
 
+        <!-- Вложенная Activity для создания/редактирования категории -->
+        <activity
+            android:name=".NewCategoryActivity"
+            android:exported="false"
+            android:theme="@style/Theme.DailyControl" />
+
     </application>
 
 </manifest>

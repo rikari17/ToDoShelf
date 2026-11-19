@@ -1,5 +1,8 @@
 package com.example.dailycontrol;
 
+import androidx.activity.result.ActivityResultLauncher;
+import androidx.activity.result.contract.ActivityResultContracts;
+import android.content.Intent;
 import android.app.DatePickerDialog;
 import android.app.TimePickerDialog;
 import android.graphics.Color;
@@ -57,6 +60,18 @@ public class NewEventActivity extends AppCompatActivity {
     private EditText etTitle;
     private EditText etDescription;
     private MaterialButton btnDelete;
+
+    private final ActivityResultLauncher<Intent> createCategoryLauncher = registerForActivityResult(
+            new ActivityResultContracts.StartActivityForResult(),
+            result -> {
+                if (result.getResultCode() == RESULT_OK && result.getData() != null) {
+                    long newCategoryId = result.getData().getLongExtra("NEW_CATEGORY_ID", -1);
+                    if (newCategoryId != -1) {
+                        selectCategoryById(newCategoryId);
+                    }
+                }
+            }
+    );
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
@@ -163,7 +178,8 @@ public class NewEventActivity extends AppCompatActivity {
                 }
                 popupMenu.setOnMenuItemClickListener(item -> {
                     if (item.getItemId() == 1000) {
-                        Toast.makeText(this, "Открыть создание категории", Toast.LENGTH_SHORT).show();
+                        Intent intent = new Intent(NewEventActivity.this, NewCategoryActivity.class);
+                        createCategoryLauncher.launch(intent);
                         return true;
                     } else {
                         for (Category cat : categories) {
@@ -457,4 +473,19 @@ public class NewEventActivity extends AppCompatActivity {
         calendar.set(Calendar.MILLISECOND, 0);
         return calendar.getTimeInMillis();
     }
+
+    private void selectCategoryById(long targetCategoryId) {
+        executor.execute(() -> {
+            Category cat = db.categoryDao().getCategoryById(targetCategoryId);
+            if (cat != null) {
+                runOnUiThread(() -> {
+                    tvCategory.setText(cat.name);
+                    selectedCategoryId = cat.id;
+                    loadCategoryColor(cat.colorPairId);
+                });
+            }
+        });
+    }
+
+
 }

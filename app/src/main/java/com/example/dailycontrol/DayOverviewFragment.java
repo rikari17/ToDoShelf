@@ -53,7 +53,7 @@ public class DayOverviewFragment extends Fragment {
     private ImageView btnNextWeek;
     private Calendar selectedDate;
 
-    // 🆕 ДОБАВЛЕНО: База данных и поток для запросов
+    // База данных и поток для запросов
     private AppDatabase db;
     private Executor executor;
 

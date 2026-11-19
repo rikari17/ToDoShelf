@@ -1,5 +1,8 @@
 package com.example.dailycontrol;
 
+import androidx.activity.result.ActivityResultLauncher;
+import androidx.activity.result.contract.ActivityResultContracts;
+import android.content.Intent;
 import android.app.DatePickerDialog;
 import android.graphics.Color;
 import android.os.Bundle;
@@ -56,6 +59,20 @@ public class NewTaskActivity extends AppCompatActivity {
     private EditText etDescription;
 
     private MaterialButton btnDelete;  // скрытие кнопки Удалить
+
+    // 🆕 Лаунчер для получения результата от экрана создания категории
+    private final ActivityResultLauncher<Intent> createCategoryLauncher = registerForActivityResult(
+            new ActivityResultContracts.StartActivityForResult(),
+            result -> {
+                if (result.getResultCode() == RESULT_OK && result.getData() != null) {
+                    long newCategoryId = result.getData().getLongExtra("NEW_CATEGORY_ID", -1);
+                    if (newCategoryId != -1) {
+                        // Автоматически выбираем новую категорию
+                        selectCategoryById(newCategoryId);
+                    }
+                }
+            }
+    );
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
@@ -170,7 +187,8 @@ public class NewTaskActivity extends AppCompatActivity {
                     popupMenu.setOnMenuItemClickListener(item -> {
                         if (item.getItemId() == 1000) {
                             // Заглушка для нового экрана
-                            Toast.makeText(this, "Открыть создание категории", Toast.LENGTH_SHORT).show();
+                            Intent intent = new Intent(NewTaskActivity.this, NewCategoryActivity.class);
+                            createCategoryLauncher.launch(intent);
                             return true;
                         } else {
                             // Ищем выбранную категорию в нашем списке
@@ -486,5 +504,34 @@ public class NewTaskActivity extends AppCompatActivity {
         calendar.set(Calendar.SECOND, 0);
         calendar.set(Calendar.MILLISECOND, 0);
         return calendar.getTimeInMillis();
+    }
+
+    // Метод для автоматического выбора категории после её создания
+    private void selectCategoryById(long targetCategoryId) {
+        executor.execute(() -> {
+            Category cat = db.categoryDao().getCategoryById(targetCategoryId);
+            if (cat != null) {
+                runOnUiThread(() -> {
+                    tvCategory.setText(cat.name);
+                    selectedCategoryId = cat.id;
+                    loadCategoryColor(cat.colorPairId); // Используем твой существующий метод
+                });
+            }
+        });
+    }
+
+    private void loadCategoryColor(long colorPairId) {
+        executor.execute(() -> {
+            ColorPair colorPair = db.colorPairDao().getColorPairById(colorPairId);
+            String colorHex = (colorPair != null) ? colorPair.colorDark : "#757575";
+            int colorInt;
+            try {
+                colorInt = Color.parseColor(colorHex);
+            } catch (IllegalArgumentException e) {
+                colorInt = Color.parseColor("#757575");
+            }
+            final int catColor = colorInt;
+            runOnUiThread(() -> tvCategory.setTextColor(catColor));
+        });
     }
 }
