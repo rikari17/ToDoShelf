@@ -553,7 +553,7 @@ public class DayOverviewFragment extends Fragment {
     }
 
     // Открытие промежуточного экрана перед редактированием события
-    // 🆕 Передаём дату вхождения, чтобы шторка могла предложить "Удалить только это"
+    // Передаём дату вхождения, чтобы шторка могла предложить "Удалить только это"
     private void openEditEvent(long eventId, long displayDate) {
         ItemDetailsBottomSheetFragment sheet =
                 ItemDetailsBottomSheetFragment.newInstance(eventId, true, false, displayDate);
