@@ -29,7 +29,8 @@ public class OtherBottomSheetFragment extends BottomSheetDialogFragment {
 
         // обработчики нажатий
         btnArchive.setOnClickListener(v -> {
-            Toast.makeText(getContext(), "Открыть Архив", Toast.LENGTH_SHORT).show();
+            android.content.Intent intent = new android.content.Intent(requireContext(), ArchiveActivity.class);
+            startActivity(intent);
             dismiss();
         });
 

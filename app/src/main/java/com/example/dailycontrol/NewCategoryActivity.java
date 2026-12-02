@@ -38,9 +38,13 @@ public class NewCategoryActivity extends AppCompatActivity {
     private AppDatabase db;
     private Executor executor;
 
+    private static final long DEFAULT_CATEGORY_ID = 1; // "Без категории" (ФТ-3.5)
+
     private long categoryId = -1;
     private boolean isEditMode = false;
-    private long selectedColorPairId = 1; // Дефолтное значение
+    private boolean isDefaultCategory = false; // id=1: цвет менять нельзя, удалять нельзя
+    private long selectedColorPairId = 10; // Дефолтное значение (серый, как у "Без категории")
+    private String defaultCategoryName = "Без категории"; // fallback на случай, если БД недоступна
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
@@ -59,19 +63,30 @@ public class NewCategoryActivity extends AppCompatActivity {
         btnDelete = findViewById(R.id.btnDelete);
         tvTitle = findViewById(R.id.tvTitle);
         ImageView btnBack = findViewById(R.id.btnBack);
+        cardColorPicker = findViewById(R.id.cardColorPicker);
 
         // Проверка режима
         categoryId = getIntent().getLongExtra("CATEGORY_ID", -1);
         isEditMode = (categoryId != -1);
 
         if (isEditMode) {
+            isDefaultCategory = (categoryId == DEFAULT_CATEGORY_ID);
             tvTitle.setText("Редактировать категорию");
-            btnDelete.setVisibility(View.VISIBLE);
+            btnDelete.setVisibility(isDefaultCategory ? View.GONE : View.VISIBLE);
+            // Скрываем блок выбора цвета для "Без категории"
+            cardColorPicker.setVisibility(isDefaultCategory ? View.GONE : View.VISIBLE);
             loadCategoryData();
         } else {
-            // При создании загружаем первый доступный цвет как дефолтный
             loadDefaultColor();
         }
+
+        // Загружаем актуальное название системной категории (id=1)
+        executor.execute(() -> {
+            Category defaultCat = db.categoryDao().getCategoryById(DEFAULT_CATEGORY_ID);
+            if (defaultCat != null) {
+                defaultCategoryName = defaultCat.name;
+            }
+        });
 
         // Навигация и отмена
         btnBack.setOnClickListener(v -> finish());
@@ -85,6 +100,7 @@ public class NewCategoryActivity extends AppCompatActivity {
 
         // Слушаем результат выбора цвета
         getSupportFragmentManager().setFragmentResultListener("COLOR_PICKED", this, (requestKey, result) -> {
+            if (isDefaultCategory) return; // цвет категории "Без категории" менять нельзя
             selectedColorPairId = result.getLong("colorPairId");
             updateColorPreview(selectedColorPairId);
         });
@@ -98,11 +114,13 @@ public class NewCategoryActivity extends AppCompatActivity {
 
     private void loadDefaultColor() {
         executor.execute(() -> {
-            ColorPair firstColor = db.colorPairDao().getColorPairById(1); // Или любой другой дефолтный ID
-            if (firstColor != null) {
-                selectedColorPairId = firstColor.id;
-                runOnUiThread(() -> updateColorPreview(selectedColorPairId));
-            }
+            // Дефолтный цвет для новой категории — первый доступный (id=1), если он отсутствует, оставляем серый (id=10)
+            ColorPair firstColor = db.colorPairDao().getColorPairById(1);
+            final long colorId = (firstColor != null) ? firstColor.id : selectedColorPairId;
+            runOnUiThread(() -> {
+                selectedColorPairId = colorId;
+                updateColorPreview(selectedColorPairId);
+            });
         });
     }
 
@@ -110,6 +128,7 @@ public class NewCategoryActivity extends AppCompatActivity {
         executor.execute(() -> {
             Category category = db.categoryDao().getCategoryById(categoryId);
             if (category == null) {
+                // Категории нет в БД — просто закрываем экран, не давая сохранить "пустоту"
                 runOnUiThread(this::finish);
                 return;
             }
@@ -154,50 +173,80 @@ public class NewCategoryActivity extends AppCompatActivity {
     }
 
     private void saveCategory() {
-        String name = etName.getText().toString().trim();
-        String description = etDescription.getText().toString().trim();
+        final String name = etName.getText().toString().trim();
+        final String description = etDescription.getText().toString().trim();
 
         if (TextUtils.isEmpty(name)) {
             Toast.makeText(this, "Введите название категории", Toast.LENGTH_SHORT).show();
             return;
         }
 
+        // Защита от гонки: блокируем повторные нажатия до завершения записи в БД
+        btnSave.setEnabled(false);
+        btnCancel.setEnabled(false);
+
         executor.execute(() -> {
-            boolean exists = db.categoryDao().isCategoryNameExists(name, isEditMode ? categoryId : 0);
-            if (exists) {
-                runOnUiThread(() -> Toast.makeText(this, "Категория с таким именем уже существует", Toast.LENGTH_SHORT).show());
-                return;
-            }
-
-            long resultId = categoryId; // По умолчанию ID текущей (для режима редактирования)
-
-            if (isEditMode) {
-                Category existing = db.categoryDao().getCategoryById(categoryId);
-                if (existing != null) {
-                    existing.name = name;
-                    existing.description = description;
-                    existing.colorPairId = selectedColorPairId;
-                    db.categoryDao().updateCategory(existing);
+            try {
+                boolean exists = db.categoryDao().isCategoryNameExists(name, isEditMode ? categoryId : 0);
+                if (exists) {
+                    runOnUiThread(() -> {
+                        Toast.makeText(this, "Категория с таким именем уже существует", Toast.LENGTH_SHORT).show();
+                        btnSave.setEnabled(true);
+                        btnCancel.setEnabled(true);
+                    });
+                    return;
                 }
-            } else {
-                Category newCategory = new Category(name, description, selectedColorPairId);
-                resultId = db.categoryDao().insertCategory(newCategory); // insert возвращает сгенерированный ID!
+
+                long resultId = categoryId; // По умолчанию ID текущей (для режима редактирования)
+
+                if (isEditMode) {
+                    Category existing = db.categoryDao().getCategoryById(categoryId);
+                    if (existing != null) {
+                        existing.name = name;
+                        existing.description = description;
+                        // Для "Без категории" (id=1) цвет не меняем — только название и описание
+                        if (!isDefaultCategory) {
+                            existing.colorPairId = selectedColorPairId;
+                        }
+                        db.categoryDao().updateCategory(existing);
+                    }
+                } else {
+                    Category newCategory = new Category(name, description, selectedColorPairId);
+                    newCategory.id = 0; // гарантируем автогенерацию rowid (не нулевой/существующий id)
+                    resultId = db.categoryDao().insertCategory(newCategory); // insert возвращает сгенерированный ID!
+                    if (resultId <= 0) {
+                        throw new IllegalStateException("insertCategory returned invalid id: " + resultId);
+                    }
+                }
+
+                final long finalResultId = resultId;
+                runOnUiThread(() -> {
+                    Toast.makeText(this, isEditMode ? "Категория обновлена" : "Категория создана", Toast.LENGTH_SHORT).show();
+
+                    // Возвращаем результат и закрываем экран (пользователь вернется на "Категории")
+                    Intent resultIntent = new Intent();
+                    resultIntent.putExtra("NEW_CATEGORY_ID", finalResultId);
+                    setResult(RESULT_OK, resultIntent);
+                    finish();
+                });
+            } catch (Exception e) {
+                // Любая ошибка записи в БД — без краша, с понятным сообщением
+                runOnUiThread(() -> {
+                    Toast.makeText(this, "Не удалось сохранить категорию", Toast.LENGTH_SHORT).show();
+                    btnSave.setEnabled(true);
+                    btnCancel.setEnabled(true);
+                });
             }
-
-            final long finalResultId = resultId;
-            runOnUiThread(() -> {
-                Toast.makeText(this, isEditMode ? "Категория обновлена" : "Категория создана", Toast.LENGTH_SHORT).show();
-
-                // Возвращаем результат
-                Intent resultIntent = new Intent();
-                resultIntent.putExtra("NEW_CATEGORY_ID", finalResultId);
-                setResult(RESULT_OK, resultIntent);
-                finish();
-            });
         });
     }
 
     private void showDeleteConfirmationDialog() {
+        // Категория "Без категории" (id=1) не может быть удалена
+        if (categoryId == DEFAULT_CATEGORY_ID) {
+            Toast.makeText(this, "Категорию «" + defaultCategoryName + "» удалить нельзя", Toast.LENGTH_SHORT).show();
+            return;
+        }
+
         new androidx.appcompat.app.AlertDialog.Builder(this)
                 .setTitle("Удалить категорию?")
                 .setMessage("Задачи и события с этой категорией будут перемещены в «Без категории». Действие необратимо.")
@@ -208,6 +257,9 @@ public class NewCategoryActivity extends AppCompatActivity {
     }
 
     private void deleteCategoryFromDb() {
+        if (categoryId == DEFAULT_CATEGORY_ID) {
+            return; // двойная защита от удаления системной категории
+        }
         executor.execute(() -> {
             // 1. Сбрасываем categoryId на 1 у всех задач с этой категорией
             List<com.example.dailycontrol.data.Task> tasks = db.taskDao().getTasksByCategoryId(categoryId);
@@ -231,6 +283,9 @@ public class NewCategoryActivity extends AppCompatActivity {
 
             runOnUiThread(() -> {
                 Toast.makeText(this, "Категория удалена", Toast.LENGTH_SHORT).show();
+                Intent resultIntent = new Intent();
+                resultIntent.putExtra("NEW_CATEGORY_ID", -1L);
+                setResult(RESULT_OK, resultIntent);
                 finish();
             });
         });

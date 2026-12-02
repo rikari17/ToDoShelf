@@ -69,42 +69,50 @@ public class CategoriesActivity extends AppCompatActivity implements CategoryAda
     private void loadCategories() {
         executor.execute(() -> {
             List<Category> categories = db.categoryDao().getAllCategories();
-            List<CategoryAdapter.CategoryItem> items = new ArrayList<>();
 
-            // Получаем цвета из темы один раз
-            int defaultLightColor = getThemeColor(R.attr.colorActiveIndicator);
-            int defaultDarkColor = getThemeColor(com.google.android.material.R.attr.colorOnSurfaceVariant);
-            String defaultLightHex = String.format("#%06X", (0xFFFFFF & defaultLightColor));
-            String defaultDarkHex = String.format("#%06X", (0xFFFFFF & defaultDarkColor));
+            // Цвета темы резолвим в UI-потоке (работа с Theme не потокобезопасна),
+            // затем возвращаемся в фоновый поток для чтения color_pairs из БД
+            runOnUiThread(() -> {
+                int defaultLightColor = getThemeColor(R.attr.colorActiveIndicator);
+                int defaultDarkColor = getThemeColor(com.google.android.material.R.attr.colorOnSurfaceVariant);
+                String defaultLightHex = String.format("#%06X", (0xFFFFFF & defaultLightColor));
+                String defaultDarkHex = String.format("#%06X", (0xFFFFFF & defaultDarkColor));
 
-            // Первая карточка — "Новая категория"
-            items.add(new CategoryAdapter.CategoryItem(null, true, defaultLightHex, defaultDarkHex));
+                executor.execute(() -> buildAndShowItems(categories, defaultLightHex, defaultDarkHex));
+            });
+        });
+    }
 
-            // Остальные карточки — реальные категории
-            for (Category category : categories) {
-                String colorLight = defaultLightHex;
-                String colorDark = defaultDarkHex;
+    private void buildAndShowItems(List<Category> categories, String defaultLightHex, String defaultDarkHex) {
+        List<CategoryAdapter.CategoryItem> items = new ArrayList<>();
 
-                ColorPair colorPair = db.colorPairDao().getColorPairById(category.colorPairId);
-                if (colorPair != null) {
-                    colorLight = colorPair.colorLight;
-                    colorDark = colorPair.colorDark;
-                }
+        // Первая карточка — "Новая категория"
+        items.add(new CategoryAdapter.CategoryItem(null, true, defaultLightHex, defaultDarkHex));
 
-                items.add(new CategoryAdapter.CategoryItem(category, false, colorLight, colorDark));
+        // Остальные карточки — реальные категории
+        for (Category category : categories) {
+            String colorLight = defaultLightHex;
+            String colorDark = defaultDarkHex;
+
+            ColorPair colorPair = db.colorPairDao().getColorPairById(category.colorPairId);
+            if (colorPair != null) {
+                colorLight = colorPair.colorLight;
+                colorDark = colorPair.colorDark;
             }
 
-            runOnUiThread(() -> {
-                adapter.setItems(items);
+            items.add(new CategoryAdapter.CategoryItem(category, false, colorLight, colorDark));
+        }
 
-                if (items.size() <= 1) {
-                    tvEmptyState.setVisibility(View.VISIBLE);
-                    recyclerView.setVisibility(View.GONE);
-                } else {
-                    tvEmptyState.setVisibility(View.GONE);
-                    recyclerView.setVisibility(View.VISIBLE);
-                }
-            });
+        runOnUiThread(() -> {
+            adapter.setItems(items);
+
+            if (items.size() <= 1) {
+                tvEmptyState.setVisibility(View.VISIBLE);
+                recyclerView.setVisibility(View.GONE);
+            } else {
+                tvEmptyState.setVisibility(View.GONE);
+                recyclerView.setVisibility(View.VISIBLE);
+            }
         });
     }
 
@@ -113,6 +121,12 @@ public class CategoriesActivity extends AppCompatActivity implements CategoryAda
         ItemDetailsBottomSheetFragment sheet =
                 ItemDetailsBottomSheetFragment.newInstance(category.id, false, true);
         sheet.show(getSupportFragmentManager(), "CategoryDetails");
+    }
+
+    public void onCategoryOpenClick(Category category) {
+        Intent intent = new Intent(this, CategoryOverviewActivity.class);
+        intent.putExtra("CATEGORY_ID", category.id);
+        startActivity(intent);
     }
 
     @Override
@@ -124,7 +138,17 @@ public class CategoriesActivity extends AppCompatActivity implements CategoryAda
 
     private int getThemeColor(int attr) {
         android.util.TypedValue typedValue = new android.util.TypedValue();
-        getTheme().resolveAttribute(attr, typedValue, true);
-        return typedValue.data;
+        // Используем тему Activity (а не resolveAttribute из произвольного контекста),
+        // чтобы корректно получать значения даже для attrs из Material библиотеки
+        if (getTheme().resolveAttribute(attr, typedValue, true)
+                && typedValue.type == android.util.TypedValue.TYPE_INT_COLOR_ARGB8) {
+            return typedValue.data;
+        }
+        // Fallback, если атрибут не резолвится напрямую (например, ссылается на другой ресурс)
+        int id = typedValue.resourceId;
+        if (id != 0) {
+            return androidx.core.content.ContextCompat.getColor(this, id);
+        }
+        return android.graphics.Color.GRAY;
     }
 }

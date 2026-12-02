@@ -30,6 +30,9 @@ public interface TaskDao {
     @Query("SELECT * FROM tasks WHERE categoryId = :categoryId")
     List<Task> getTasksByCategoryId(long categoryId);
 
+    @Query("SELECT * FROM tasks WHERE categoryId = :categoryId AND isArchived = 0")
+    List<Task> getNonArchivedTasksByCategoryId(long categoryId);
+
     // --- Для раздела «Обзор дня» ---
 
     // Выполненные за конкретный день (правило 1): открытый день = completedDate.

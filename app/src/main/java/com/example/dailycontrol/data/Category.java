@@ -16,7 +16,11 @@ import androidx.room.Ignore;
         indices = {@Index(value = {"name"}, unique = true)}) // ФТ-3.7: Уникальность имени
 public class Category {
 
-    @PrimaryKey
+    // autoGenerate=true: при вставке категории с id=0 Room сам генерирует rowid.
+    // Важно: без autoGenerate Room вставляет rowid=0, а SQLite трактует это как
+    // автогенерацию и всегда возвращает из @Insert id=1 — новая категория
+    // перезаписывала "Без категории" и в списке ничего не появлялось.
+    @PrimaryKey(autoGenerate = true)
     public long id; // id = 1 зарезервирован для "Без категории" (ФТ-3.5)
 
     public String name;

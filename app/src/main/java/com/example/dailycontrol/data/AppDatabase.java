@@ -11,7 +11,7 @@ import androidx.room.RoomDatabase;
         Task.class,            // 3
         Event.class,           // 4
         EventException.class   // 5
-}, version = 5, exportSchema = false) // Версия 5!
+}, version = 6, exportSchema = false) // Версия 5!
 public abstract class AppDatabase extends RoomDatabase {
     private static volatile AppDatabase INSTANCE;
 

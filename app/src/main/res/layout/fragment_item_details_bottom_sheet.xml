@@ -61,14 +61,39 @@
             android:layout_height="0dp"
             android:layout_weight="1" />
 
+        <!-- Кнопка "Открыть" (только для категорий) -->
+        <androidx.cardview.widget.CardView
+            android:id="@+id/btn_open"
+            android:layout_width="match_parent"
+            android:layout_height="56dp"
+            android:layout_marginTop="16dp"
+            android:layout_marginBottom="8dp"
+            android:visibility="gone"
+            app:cardCornerRadius="12dp"
+            app:cardElevation="0dp"
+            app:cardBackgroundColor="?attr/colorSurface"
+            android:clickable="true"
+            android:focusable="true"
+            android:foreground="?android:attr/selectableItemBackground">
+
+            <TextView
+                android:layout_width="match_parent"
+                android:layout_height="match_parent"
+                android:gravity="center_vertical"
+                android:paddingStart="16dp"
+                android:paddingEnd="16dp"
+                android:text="Открыть"
+                android:textColor="?attr/colorOnSurface"
+                android:textSize="16sp" />
+        </androidx.cardview.widget.CardView>
+
         <!-- Кнопка "Редактировать" -->
         <androidx.cardview.widget.CardView
             android:id="@+id/btn_edit"
             android:layout_width="match_parent"
             android:layout_height="56dp"
-            android:layout_marginTop="16dp"
             android:layout_marginBottom="8dp"
-            app:cardCornerRadius="8dp"
+            app:cardCornerRadius="12dp"
             app:cardElevation="0dp"
             app:cardBackgroundColor="?attr/colorSurface"
             android:clickable="true"
@@ -91,7 +116,7 @@
             android:id="@+id/btn_delete"
             android:layout_width="match_parent"
             android:layout_height="56dp"
-            app:cardCornerRadius="8dp"
+            app:cardCornerRadius="12dp"
             app:cardElevation="0dp"
             app:cardBackgroundColor="?attr/colorSurface"
             android:clickable="true"

@@ -68,6 +68,25 @@ public class ItemDetailsBottomSheetFragment extends BottomSheetDialogFragment {
         TextView tvDescription = view.findViewById(R.id.tvSheetDescription);
         CardView btnEdit = view.findViewById(R.id.btn_edit);
         CardView btnDelete = view.findViewById(R.id.btn_delete);
+        CardView btnOpen = view.findViewById(R.id.btn_open);
+
+        // Скрываем кнопку удаления для системной категории "Без категории" (id=1)
+        if (isCategory && itemId == 1L) {
+            btnDelete.setVisibility(View.GONE);
+        }
+
+        // Показываем кнопку "Открыть" только для категорий
+        if (isCategory) {
+            btnOpen.setVisibility(View.VISIBLE);
+        }
+
+        //btnEdit = view.findViewById(R.id.btn_edit);
+        //btnDelete = view.findViewById(R.id.btn_delete);
+
+        // Скрываем кнопку удаления для системной категории "Без категории" (id=1)
+        if (isCategory && itemId == 1L) {
+            btnDelete.setVisibility(View.GONE);
+        }
 
         AppDatabase db = AppDatabase.getInstance(requireContext().getApplicationContext());
         executor.execute(() -> {
@@ -169,12 +188,26 @@ public class ItemDetailsBottomSheetFragment extends BottomSheetDialogFragment {
             dismiss();
         });
 
+        // Кнопка «Открыть» — переход на обзор категории
+        btnOpen.setOnClickListener(v -> {
+            Intent intent = new Intent(requireContext(), CategoryOverviewActivity.class);
+            intent.putExtra("CATEGORY_ID", itemId);
+            startActivity(intent);
+            dismiss();
+        });
+
         btnDelete.setOnClickListener(v -> showDeleteConfirmationDialog());
 
         return view;
     }
 
     private void showDeleteConfirmationDialog() {
+        // Системную категорию "Без категории" (id=1) удалять нельзя
+        if (isCategory && itemId == 1L) {
+            Toast.makeText(requireContext(), "Категорию «Без категории» удалить нельзя", Toast.LENGTH_SHORT).show();
+            return;
+        }
+
         String title = isCategory ? "Удалить категорию?" : (isEvent ? "Удалить событие?" : "Удалить задачу?");
         String message;
 
@@ -196,6 +229,9 @@ public class ItemDetailsBottomSheetFragment extends BottomSheetDialogFragment {
     }
 
     private void deleteFromDb() {
+        // Двойная защита: системную категорию "Без категории" (id=1) удалять нельзя
+        if (isCategory && itemId == 1L) return;
+
         AppDatabase db = AppDatabase.getInstance(requireContext().getApplicationContext());
         executor.execute(() -> {
             if (isCategory) {

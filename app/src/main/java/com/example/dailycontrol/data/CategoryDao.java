@@ -11,7 +11,9 @@ import java.util.List;
 @Dao
 public interface CategoryDao {
 
-    @Insert
+    // ON CONFLICT REPLACE: если в таблице уже есть строка-заглушка с id=1,
+    // инициализация корректно заменит её настоящей категорией "Без категории"
+    @Insert(onConflict = androidx.room.OnConflictStrategy.REPLACE)
     long insertCategory(Category category);
 
     @Update

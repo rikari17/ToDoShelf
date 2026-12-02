@@ -44,6 +44,18 @@
             android:exported="false"
             android:theme="@style/Theme.DailyControl" />
 
+        <!-- Вложенная Activity для обзора категории -->
+        <activity
+            android:name=".CategoryOverviewActivity"
+            android:exported="false"
+            android:theme="@style/Theme.DailyControl" />
+
+        <!-- Вложенная Activity для архива -->
+        <activity
+            android:name=".ArchiveActivity"
+            android:exported="false"
+            android:theme="@style/Theme.DailyControl" />
+
     </application>
 
 </manifest>
