@@ -23,16 +23,16 @@ public class MainActivity extends AppCompatActivity {
         super.onCreate(savedInstanceState);
         setContentView(R.layout.activity_main);
 
-        // поиск элементов по ID из activity_main.xml
+        // Поиск элементов по ID из activity_main.xml
         BottomNavigationView bottomNav = findViewById(R.id.bottomNav);
 
-        // по умолчанию при запуске открывается "Обзор дня"
+        // По умолчанию при запуске открывается "Обзор дня"
         if (savedInstanceState == null) {
             bottomNav.setSelectedItemId(R.id.nav_day_overview);
             loadFragment(new DayOverviewFragment());
         }
 
-        // нажатия на нижнее меню
+        // Нажатия на нижнее меню
         bottomNav.setOnItemSelectedListener(item -> {
             int itemId = item.getItemId();
 
