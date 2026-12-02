@@ -38,6 +38,12 @@
             android:exported="false"
             android:theme="@style/Theme.DailyControl" />
 
+        <!-- Вложенная Activity для управления категориями -->
+        <activity
+            android:name=".CategoriesActivity"
+            android:exported="false"
+            android:theme="@style/Theme.DailyControl" />
+
     </application>
 
 </manifest>

@@ -24,6 +24,12 @@ public interface TaskDao {
     @Query("SELECT * FROM tasks WHERE id = :id")
     Task getTaskById(long id);
 
+    @Query("SELECT * FROM tasks")
+    List<Task> getAllTasks();
+
+    @Query("SELECT * FROM tasks WHERE categoryId = :categoryId")
+    List<Task> getTasksByCategoryId(long categoryId);
+
     // --- Для раздела «Обзор дня» ---
 
     // Выполненные за конкретный день (правило 1): открытый день = completedDate.

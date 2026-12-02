@@ -24,6 +24,12 @@ public interface EventDao {
     @Query("SELECT * FROM events WHERE id = :id")
     Event getEventById(long id);
 
+    @Query("SELECT * FROM events WHERE categoryId = :categoryId")
+    List<Event> getEventsByCategoryId(long categoryId);
+
+    @Query("SELECT * FROM events")
+    List<Event> getAllEvents();
+
     // --- Для раздела «Обзор дня» ---
     // Берем все события, которые начались в этот день или раньше (для повторений потом)
     @Query("SELECT * FROM events WHERE eventDate <= :date")

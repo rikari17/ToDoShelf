@@ -1,6 +1,7 @@
 package com.example.dailycontrol;
 
 import android.content.Intent;
+import android.graphics.Color;
 import android.os.Bundle;
 import android.text.TextUtils;
 import android.view.LayoutInflater;
@@ -14,35 +15,41 @@ import androidx.annotation.Nullable;
 import androidx.cardview.widget.CardView;
 
 import com.example.dailycontrol.data.AppDatabase;
+import com.example.dailycontrol.data.Category;
+import com.example.dailycontrol.data.ColorPair;
 import com.example.dailycontrol.data.Event;
 import com.example.dailycontrol.data.Task;
 import com.google.android.material.bottomsheet.BottomSheetDialogFragment;
 
+import java.util.List;
 import java.util.concurrent.Executor;
 import java.util.concurrent.Executors;
 
-/**
- * Промежуточный экран с краткой информацией о задаче/событии.
- * Показывается перед переходом на экран редактирования.
- * Содержание: название, описание, кнопки «Редактировать» и «Удалить».
- */
 public class ItemDetailsBottomSheetFragment extends BottomSheetDialogFragment {
 
     private static final String ARG_ITEM_ID = "item_id";
     private static final String ARG_IS_EVENT = "is_event";
+    private static final String ARG_IS_CATEGORY = "is_category"; // 🆕
 
     private final Executor executor = Executors.newSingleThreadExecutor();
 
     private long itemId;
     private boolean isEvent;
+    private boolean isCategory; // 🆕
 
-    public static ItemDetailsBottomSheetFragment newInstance(long itemId, boolean isEvent) {
+    public static ItemDetailsBottomSheetFragment newInstance(long itemId, boolean isEvent, boolean isCategory) {
         ItemDetailsBottomSheetFragment fragment = new ItemDetailsBottomSheetFragment();
         Bundle args = new Bundle();
         args.putLong(ARG_ITEM_ID, itemId);
         args.putBoolean(ARG_IS_EVENT, isEvent);
+        args.putBoolean(ARG_IS_CATEGORY, isCategory);
         fragment.setArguments(args);
         return fragment;
+    }
+
+    // 🆕 Старый конструктор для обратной совместимости (Task/Event)
+    public static ItemDetailsBottomSheetFragment newInstance(long itemId, boolean isEvent) {
+        return newInstance(itemId, isEvent, false);
     }
 
     @Nullable
@@ -54,6 +61,7 @@ public class ItemDetailsBottomSheetFragment extends BottomSheetDialogFragment {
         Bundle args = getArguments();
         itemId = args != null ? args.getLong(ARG_ITEM_ID, -1L) : -1L;
         isEvent = args != null && args.getBoolean(ARG_IS_EVENT, false);
+        isCategory = args != null && args.getBoolean(ARG_IS_CATEGORY, false); // 🆕
 
         TextView tvTitle = view.findViewById(R.id.tvSheetTitle);
         TextView tvCategory = view.findViewById(R.id.tvSheetCategory);
@@ -61,25 +69,40 @@ public class ItemDetailsBottomSheetFragment extends BottomSheetDialogFragment {
         CardView btnEdit = view.findViewById(R.id.btn_edit);
         CardView btnDelete = view.findViewById(R.id.btn_delete);
 
-        // Загружаем название и описание из БД в фоновом потоке
         AppDatabase db = AppDatabase.getInstance(requireContext().getApplicationContext());
         executor.execute(() -> {
             String title = "";
             String description = "";
             String categoryName = "";
-            int categoryColor = android.graphics.Color.parseColor("#757575"); // Дефолтный серый
-            if (isEvent) {
+            int categoryColor = Color.parseColor("#757575");
+
+            if (isCategory) {
+                // 🆕 Загрузка категории
+                Category category = db.categoryDao().getCategoryById(itemId);
+                if (category != null) {
+                    title = category.name;
+                    description = category.description;
+
+                    ColorPair colorPair = db.colorPairDao().getColorPairById(category.colorPairId);
+                    if (colorPair != null) {
+                        try {
+                            categoryColor = Color.parseColor(colorPair.colorDark);
+                        } catch (IllegalArgumentException ignored) {}
+                    }
+                }
+            } else if (isEvent) {
                 Event event = db.eventDao().getEventById(itemId);
                 if (event != null) {
                     title = event.title;
                     description = event.description;
-                    com.example.dailycontrol.data.Category category = db.categoryDao().getCategoryById(event.categoryId);
+
+                    Category category = db.categoryDao().getCategoryById(event.categoryId);
                     if (category != null) {
                         categoryName = category.name;
-                        com.example.dailycontrol.data.ColorPair cp = db.colorPairDao().getColorPairById(category.colorPairId);
-                        if (cp != null) {
+                        ColorPair colorPair = db.colorPairDao().getColorPairById(category.colorPairId);
+                        if (colorPair != null) {
                             try {
-                                categoryColor = android.graphics.Color.parseColor(cp.colorDark); // Темная версия
+                                categoryColor = Color.parseColor(colorPair.colorDark);
                             } catch (IllegalArgumentException ignored) {}
                         }
                     }
@@ -89,20 +112,20 @@ public class ItemDetailsBottomSheetFragment extends BottomSheetDialogFragment {
                 if (task != null) {
                     title = task.title;
                     description = task.description;
-                    com.example.dailycontrol.data.Category category = db.categoryDao().getCategoryById(task.categoryId);
+
+                    Category category = db.categoryDao().getCategoryById(task.categoryId);
                     if (category != null) {
                         categoryName = category.name;
-                        com.example.dailycontrol.data.ColorPair cp = db.colorPairDao().getColorPairById(category.colorPairId);
-                        if (cp != null) {
+                        ColorPair colorPair = db.colorPairDao().getColorPairById(category.colorPairId);
+                        if (colorPair != null) {
                             try {
-                                categoryColor = android.graphics.Color.parseColor(cp.colorDark); // Темная версия
+                                categoryColor = Color.parseColor(colorPair.colorDark);
                             } catch (IllegalArgumentException ignored) {}
                         }
                     }
                 }
             }
 
-            // === FINAL-КОПИИ ДЛЯ ПЕРЕДАЧИ В UI-ПОТОК ===
             final String finalTitle = TextUtils.isEmpty(title) ? "Без названия" : title;
             final String finalDescription = description == null ? "" : description;
             final String finalCategoryName = categoryName;
@@ -111,9 +134,9 @@ public class ItemDetailsBottomSheetFragment extends BottomSheetDialogFragment {
             if (!isAdded()) return;
             requireActivity().runOnUiThread(() -> {
                 if (!isAdded()) return;
+
                 tvTitle.setText(finalTitle);
 
-                // Обработка категории: показываем всегда, если имя не пустое
                 if (TextUtils.isEmpty(finalCategoryName)) {
                     tvCategory.setVisibility(View.GONE);
                 } else {
@@ -122,7 +145,6 @@ public class ItemDetailsBottomSheetFragment extends BottomSheetDialogFragment {
                     tvCategory.setTextColor(finalCategoryColor);
                 }
 
-                // Обработка описания
                 if (TextUtils.isEmpty(finalDescription)) {
                     tvDescription.setVisibility(View.GONE);
                 } else {
@@ -132,40 +154,69 @@ public class ItemDetailsBottomSheetFragment extends BottomSheetDialogFragment {
             });
         });
 
-        // Кнопка «Редактировать» — переход на экран редактирования
         btnEdit.setOnClickListener(v -> {
-            Intent intent = new Intent(requireContext(),
-                    isEvent ? NewEventActivity.class : NewTaskActivity.class);
-            intent.putExtra(isEvent ? "EVENT_ID" : "TASK_ID", itemId);
+            Intent intent;
+            if (isCategory) {
+                intent = new Intent(requireContext(), NewCategoryActivity.class);
+                intent.putExtra("CATEGORY_ID", itemId);
+            } else {
+                intent = new Intent(requireContext(),
+                        isEvent ? NewEventActivity.class : NewTaskActivity.class);
+                intent.putExtra(isEvent ? "EVENT_ID" : "TASK_ID", itemId);
+            }
             startActivity(intent);
             getParentFragmentManager().setFragmentResult("REQUEST_REFRESH", new Bundle());
             dismiss();
         });
 
-        // Кнопка «Удалить» — подтверждение, как на экране редактирования
         btnDelete.setOnClickListener(v -> showDeleteConfirmationDialog());
 
         return view;
     }
 
-    // Диалог подтверждения удаления (аналогично экрану редактирования)
     private void showDeleteConfirmationDialog() {
+        String title = isCategory ? "Удалить категорию?" : (isEvent ? "Удалить событие?" : "Удалить задачу?");
+        String message;
+
+        if (isCategory) {
+            message = "Задачи и события с этой категорией будут перемещены в 'Без категории'. Действие необратимо.";
+        } else {
+            message = isEvent
+                    ? "Событие будет удалено без возможности восстановления."
+                    : "Задача будет удалена без возможности восстановления.";
+        }
+
         new androidx.appcompat.app.AlertDialog.Builder(requireContext())
-                .setTitle(isEvent ? "Удалить событие?" : "Удалить задачу?")
-                .setMessage(isEvent
-                        ? "Событие будет удалено без возможности восстановления."
-                        : "Задача будет удалена без возможности восстановления.")
+                .setTitle(title)
+                .setMessage(message)
                 .setPositiveButton("Удалить", (dialog, which) -> deleteFromDb())
                 .setNegativeButton("Отмена", (dialog, which) -> dialog.dismiss())
                 .setCancelable(true)
                 .show();
     }
 
-    // Непосредственное удаление из БД (в фоновом потоке)
     private void deleteFromDb() {
         AppDatabase db = AppDatabase.getInstance(requireContext().getApplicationContext());
         executor.execute(() -> {
-            if (isEvent) {
+            if (isCategory) {
+                // Сбрасываем categoryId на 1 у задач и событий с этой категорией (SQL-фильтрация)
+                List<Task> tasks = db.taskDao().getTasksByCategoryId(itemId);
+                for (Task task : tasks) {
+                    task.categoryId = 1;
+                    db.taskDao().updateTask(task);
+                }
+
+                List<Event> events = db.eventDao().getEventsByCategoryId(itemId);
+                for (Event event : events) {
+                    event.categoryId = 1;
+                    db.eventDao().updateEvent(event);
+                }
+
+                Category categoryToDelete = db.categoryDao().getCategoryById(itemId);
+                if (categoryToDelete != null) {
+                    db.categoryDao().deleteCategory(categoryToDelete);
+                }
+            } else if (isEvent) {
                 Event eventToDelete = db.eventDao().getEventById(itemId);
                 if (eventToDelete != null) {
                     db.eventDao().deleteEvent(eventToDelete);
@@ -180,9 +231,8 @@ public class ItemDetailsBottomSheetFragment extends BottomSheetDialogFragment {
             if (!isAdded()) return;
             requireActivity().runOnUiThread(() -> {
                 if (!isAdded()) return;
-                Toast.makeText(requireContext(),
-                        isEvent ? "Событие удалено" : "Задача удалена",
-                        Toast.LENGTH_SHORT).show();
+                String msg = isCategory ? "Категория удалена" : (isEvent ? "Событие удалено" : "Задача удалена");
+                Toast.makeText(requireContext(), msg, Toast.LENGTH_SHORT).show();
                 getParentFragmentManager().setFragmentResult("REQUEST_REFRESH", new Bundle());
                 dismiss();
             });

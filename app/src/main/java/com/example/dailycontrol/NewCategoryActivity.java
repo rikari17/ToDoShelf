@@ -22,6 +22,7 @@ import com.google.android.material.card.MaterialCardView;
 
 import java.util.concurrent.Executor;
 import java.util.concurrent.Executors;
+import java.util.List;
 
 public class NewCategoryActivity extends AppCompatActivity {
 
@@ -199,7 +200,7 @@ public class NewCategoryActivity extends AppCompatActivity {
     private void showDeleteConfirmationDialog() {
         new androidx.appcompat.app.AlertDialog.Builder(this)
                 .setTitle("Удалить категорию?")
-                .setMessage("Задачи с этой категорией станут 'Без категории'. Само действие необратимо.")
+                .setMessage("Задачи и события с этой категорией будут перемещены в «Без категории». Действие необратимо.")
                 .setPositiveButton("Удалить", (dialog, which) -> deleteCategoryFromDb())
                 .setNegativeButton("Отмена", (dialog, which) -> dialog.dismiss())
                 .setCancelable(true)
@@ -208,12 +209,26 @@ public class NewCategoryActivity extends AppCompatActivity {
 
     private void deleteCategoryFromDb() {
         executor.execute(() -> {
+            // 1. Сбрасываем categoryId на 1 у всех задач с этой категорией
+            List<com.example.dailycontrol.data.Task> tasks = db.taskDao().getTasksByCategoryId(categoryId);
+            for (com.example.dailycontrol.data.Task task : tasks) {
+                task.categoryId = 1;
+                db.taskDao().updateTask(task);
+            }
+
+            // 2. Сбрасываем categoryId на 1 у всех событий с этой категорией
+            List<com.example.dailycontrol.data.Event> events = db.eventDao().getEventsByCategoryId(categoryId);
+            for (com.example.dailycontrol.data.Event event : events) {
+                event.categoryId = 1;
+                db.eventDao().updateEvent(event);
+            }
+
+            // 3. Удаляем саму категорию
             Category categoryToDelete = db.categoryDao().getCategoryById(categoryId);
             if (categoryToDelete != null) {
-                // ФТ-3.5: Room сам обработает NO_ACTION, но задачи останутся с old categoryId.
-                // Если нужно сбрасывать их на id=1, это делается отдельным запросом, но пока оставляем как в Entity.
                 db.categoryDao().deleteCategory(categoryToDelete);
             }
+
             runOnUiThread(() -> {
                 Toast.makeText(this, "Категория удалена", Toast.LENGTH_SHORT).show();
                 finish();

@@ -22,7 +22,8 @@ public class OtherBottomSheetFragment extends BottomSheetDialogFragment {
         CardView btnArchive = view.findViewById(R.id.btn_archive);
 
         btnCategories.setOnClickListener(v -> {
-            Toast.makeText(getContext(), "Открыть Категории", Toast.LENGTH_SHORT).show();
+            android.content.Intent intent = new android.content.Intent(requireContext(), CategoriesActivity.class);
+            startActivity(intent);
             dismiss();
         });
 
