@@ -3,16 +3,13 @@ package com.example.dailycontrol;
 import android.content.res.ColorStateList;
 import android.graphics.Color;
 import android.graphics.Paint;
-import android.graphics.drawable.GradientDrawable;
 import android.os.Bundle;
 import android.util.TypedValue;
-import android.view.Gravity;
 import android.view.LayoutInflater;
 import android.view.View;
 import android.widget.ImageView;
 import android.widget.LinearLayout;
 import android.widget.TextView;
-import android.widget.Toast;
 
 import androidx.appcompat.app.AppCompatActivity;
 import androidx.core.content.ContextCompat;
@@ -21,6 +18,7 @@ import com.example.dailycontrol.data.AppDatabase;
 import com.example.dailycontrol.data.Category;
 import com.example.dailycontrol.data.ColorPair;
 import com.example.dailycontrol.data.Event;
+import com.example.dailycontrol.data.EventException;
 import com.example.dailycontrol.data.Task;
 import com.google.android.material.card.MaterialCardView;
 
@@ -183,9 +181,9 @@ public class CategoryOverviewActivity extends AppCompatActivity {
             final String finalDescription = description;
             runOnUiThread(() -> {
                 tvTitle.setText(categoryName);
-                tvTitle.setTextColor(Color.parseColor("#000000")); // colorOnSurface
+                tvTitle.setTextColor(resolveColor(com.google.android.material.R.attr.colorOnSurface));
 
-                // Фон заголовка — colorLight
+                // Фон заголовка и линия — цвета самой категории (из БД), это не тема
                 findViewById(R.id.headerContainer).setBackgroundColor(colorLight);
                 headerDivider.setBackgroundColor(colorDark);
 
@@ -225,7 +223,7 @@ public class CategoryOverviewActivity extends AppCompatActivity {
                         LinearLayout.LayoutParams.MATCH_PARENT, 1);
                 params.setMargins(0, 0, 0, 12);
                 divider.setLayoutParams(params);
-                divider.setBackgroundColor(Color.parseColor("#757575")); // colorOnSurfaceVariant
+                divider.setBackgroundColor(resolveColor(com.google.android.material.R.attr.colorOnSurfaceVariant));
                 eventsContainer.addView(divider);
             }
         }
@@ -247,7 +245,7 @@ public class CategoryOverviewActivity extends AppCompatActivity {
             tvCat.setText(data.catName);
             tvCat.setTextColor(data.catColor);
 
-            card.setOnClickListener(v -> openEditEvent(data.event.id));
+            card.setOnClickListener(v -> openEditEvent(data.event.id, data.displayDate));
             return card;
         }
 
@@ -259,7 +257,7 @@ public class CategoryOverviewActivity extends AppCompatActivity {
             tvCat.setText(data.catName);
             tvCat.setTextColor(data.catColor);
 
-            card.setOnClickListener(v -> openEditEvent(data.event.id));
+            card.setOnClickListener(v -> openEditEvent(data.event.id, data.displayDate));
             return card;
         }
 
@@ -320,18 +318,18 @@ public class CategoryOverviewActivity extends AppCompatActivity {
     private void applyCompletedStyle(View card, ImageView ivCheck, TextView tvTitle, boolean completed) {
         if (card instanceof MaterialCardView) {
             ((MaterialCardView) card).setCardBackgroundColor(
-                    completed ? Color.parseColor("#F5F5F5") : Color.parseColor("#FFFFFF"));
+                    resolveColor(completed ? com.google.android.material.R.attr.colorSurfaceVariant : com.google.android.material.R.attr.colorSurface));
         }
 
         if (completed) {
             ivCheck.setImageResource(R.drawable.ic_check_circle);
-            ivCheck.setImageTintList(ColorStateList.valueOf(Color.parseColor("#757575")));
-            tvTitle.setTextColor(Color.parseColor("#757575"));
+            ivCheck.setImageTintList(ColorStateList.valueOf(resolveColor(com.google.android.material.R.attr.colorOnSurfaceVariant)));
+            tvTitle.setTextColor(resolveColor(com.google.android.material.R.attr.colorOnSurfaceVariant));
             tvTitle.setPaintFlags(tvTitle.getPaintFlags() | Paint.STRIKE_THRU_TEXT_FLAG);
         } else {
             ivCheck.setImageResource(R.drawable.ic_checkbox_outline);
-            ivCheck.setImageTintList(ColorStateList.valueOf(Color.parseColor("#757575")));
-            tvTitle.setTextColor(Color.parseColor("#000000"));
+            ivCheck.setImageTintList(ColorStateList.valueOf(resolveColor(com.google.android.material.R.attr.colorOnSurfaceVariant)));
+            tvTitle.setTextColor(resolveColor(com.google.android.material.R.attr.colorOnSurface));
             tvTitle.setPaintFlags(tvTitle.getPaintFlags() & ~Paint.STRIKE_THRU_TEXT_FLAG);
         }
     }
@@ -369,9 +367,10 @@ public class CategoryOverviewActivity extends AppCompatActivity {
         sheet.show(getSupportFragmentManager(), "ItemDetailsBottomSheet");
     }
 
-    private void openEditEvent(long eventId) {
+    // 🆕 Двухаргументный: передаём дату вхождения, чтобы шторка могла предложить "Удалить только это"
+    private void openEditEvent(long eventId, long displayDate) {
         ItemDetailsBottomSheetFragment sheet =
-                ItemDetailsBottomSheetFragment.newInstance(eventId, true);
+                ItemDetailsBottomSheetFragment.newInstance(eventId, true, false, displayDate);
         sheet.show(getSupportFragmentManager(), "ItemDetailsBottomSheet");
     }
 
@@ -388,6 +387,8 @@ public class CategoryOverviewActivity extends AppCompatActivity {
             return event.eventDate >= fromDate ? event.eventDate : -1;
         }
 
+        List<EventException> exceptions = db.eventExceptionDao().getExceptionsForEvent(event.id);
+
         Calendar startCal = Calendar.getInstance();
         startCal.setTimeInMillis(event.eventDate);
         startCal.set(Calendar.HOUR_OF_DAY, 0);
@@ -399,15 +400,20 @@ public class CategoryOverviewActivity extends AppCompatActivity {
         fromCal.setTimeInMillis(fromDate);
 
         if (startCal.after(fromCal)) {
-            return event.eventDate;
+            if (!isException(exceptions, event.eventDate)) {
+                return event.eventDate;
+            }
         }
 
         Calendar current = (Calendar) startCal.clone();
         long maxSearchDate = fromDate + 365L * 24 * 60 * 60 * 1000;
 
         while (current.getTimeInMillis() <= maxSearchDate) {
-            if (current.getTimeInMillis() >= fromDate && isEventHappeningOn(event, current.getTimeInMillis())) {
-                return current.getTimeInMillis();
+            long currentMillis = current.getTimeInMillis();
+            if (currentMillis >= fromDate
+                    && isEventHappeningOn(event, currentMillis)
+                    && !isException(exceptions, currentMillis)) {
+                return currentMillis;
             }
             current.add(Calendar.DAY_OF_MONTH, 1);
         }
@@ -415,7 +421,18 @@ public class CategoryOverviewActivity extends AppCompatActivity {
         return -1;
     }
 
+    private boolean isException(List<EventException> exceptions, long dateMillis) {
+        for (EventException ex : exceptions) {
+            if (ex.exceptionDate == dateMillis) return true;
+        }
+        return false;
+    }
+
     private boolean isEventHappeningOn(Event event, long targetDateMillis) {
+        List<EventException> exceptions = db.eventExceptionDao().getExceptionsForEvent(event.id);
+        for (EventException ex : exceptions) {
+            if (ex.exceptionDate == targetDateMillis) return false;
+        }
         if (event.recurrenceType == 0) return event.eventDate == targetDateMillis;
 
         Calendar startCal = Calendar.getInstance();
@@ -450,6 +467,15 @@ public class CategoryOverviewActivity extends AppCompatActivity {
         c.set(Calendar.SECOND, 0);
         c.set(Calendar.MILLISECOND, 0);
         return c.getTimeInMillis();
+    }
+
+    private int resolveColor(int attrRes) {
+        TypedValue value = new TypedValue();
+        getTheme().resolveAttribute(attrRes, value, true);
+        if (value.resourceId != 0) {
+            return ContextCompat.getColor(this, value.resourceId);
+        }
+        return value.data;
     }
 
     private void addBottomSpacer() {

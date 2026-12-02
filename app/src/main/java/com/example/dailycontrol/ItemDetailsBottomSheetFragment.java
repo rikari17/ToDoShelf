@@ -18,6 +18,7 @@ import com.example.dailycontrol.data.AppDatabase;
 import com.example.dailycontrol.data.Category;
 import com.example.dailycontrol.data.ColorPair;
 import com.example.dailycontrol.data.Event;
+import com.example.dailycontrol.data.EventException;
 import com.example.dailycontrol.data.Task;
 import com.google.android.material.bottomsheet.BottomSheetDialogFragment;
 
@@ -29,27 +30,34 @@ public class ItemDetailsBottomSheetFragment extends BottomSheetDialogFragment {
 
     private static final String ARG_ITEM_ID = "item_id";
     private static final String ARG_IS_EVENT = "is_event";
-    private static final String ARG_IS_CATEGORY = "is_category"; // 🆕
+    private static final String ARG_IS_CATEGORY = "is_category";
+    private static final String ARG_DISPLAY_DATE = "display_date";
 
     private final Executor executor = Executors.newSingleThreadExecutor();
 
     private long itemId;
     private boolean isEvent;
-    private boolean isCategory; // 🆕
+    private boolean isCategory;
+    private long displayDate = -1L;
+    private boolean isRecurringEvent = false; // 🆕 запоминаем при загрузке
 
-    public static ItemDetailsBottomSheetFragment newInstance(long itemId, boolean isEvent, boolean isCategory) {
+    public static ItemDetailsBottomSheetFragment newInstance(long itemId, boolean isEvent, boolean isCategory, long displayDate) {
         ItemDetailsBottomSheetFragment fragment = new ItemDetailsBottomSheetFragment();
         Bundle args = new Bundle();
         args.putLong(ARG_ITEM_ID, itemId);
         args.putBoolean(ARG_IS_EVENT, isEvent);
         args.putBoolean(ARG_IS_CATEGORY, isCategory);
+        args.putLong(ARG_DISPLAY_DATE, displayDate);
         fragment.setArguments(args);
         return fragment;
     }
 
-    // 🆕 Старый конструктор для обратной совместимости (Task/Event)
+    public static ItemDetailsBottomSheetFragment newInstance(long itemId, boolean isEvent, boolean isCategory) {
+        return newInstance(itemId, isEvent, isCategory, -1L);
+    }
+
     public static ItemDetailsBottomSheetFragment newInstance(long itemId, boolean isEvent) {
-        return newInstance(itemId, isEvent, false);
+        return newInstance(itemId, isEvent, false, -1L);
     }
 
     @Nullable
@@ -61,7 +69,8 @@ public class ItemDetailsBottomSheetFragment extends BottomSheetDialogFragment {
         Bundle args = getArguments();
         itemId = args != null ? args.getLong(ARG_ITEM_ID, -1L) : -1L;
         isEvent = args != null && args.getBoolean(ARG_IS_EVENT, false);
-        isCategory = args != null && args.getBoolean(ARG_IS_CATEGORY, false); // 🆕
+        isCategory = args != null && args.getBoolean(ARG_IS_CATEGORY, false);
+        displayDate = args != null ? args.getLong(ARG_DISPLAY_DATE, -1L) : -1L;
 
         TextView tvTitle = view.findViewById(R.id.tvSheetTitle);
         TextView tvCategory = view.findViewById(R.id.tvSheetCategory);
@@ -70,22 +79,12 @@ public class ItemDetailsBottomSheetFragment extends BottomSheetDialogFragment {
         CardView btnDelete = view.findViewById(R.id.btn_delete);
         CardView btnOpen = view.findViewById(R.id.btn_open);
 
-        // Скрываем кнопку удаления для системной категории "Без категории" (id=1)
         if (isCategory && itemId == 1L) {
             btnDelete.setVisibility(View.GONE);
         }
 
-        // Показываем кнопку "Открыть" только для категорий
         if (isCategory) {
             btnOpen.setVisibility(View.VISIBLE);
-        }
-
-        //btnEdit = view.findViewById(R.id.btn_edit);
-        //btnDelete = view.findViewById(R.id.btn_delete);
-
-        // Скрываем кнопку удаления для системной категории "Без категории" (id=1)
-        if (isCategory && itemId == 1L) {
-            btnDelete.setVisibility(View.GONE);
         }
 
         AppDatabase db = AppDatabase.getInstance(requireContext().getApplicationContext());
@@ -96,7 +95,6 @@ public class ItemDetailsBottomSheetFragment extends BottomSheetDialogFragment {
             int categoryColor = Color.parseColor("#757575");
 
             if (isCategory) {
-                // 🆕 Загрузка категории
                 Category category = db.categoryDao().getCategoryById(itemId);
                 if (category != null) {
                     title = category.name;
@@ -104,9 +102,8 @@ public class ItemDetailsBottomSheetFragment extends BottomSheetDialogFragment {
 
                     ColorPair colorPair = db.colorPairDao().getColorPairById(category.colorPairId);
                     if (colorPair != null) {
-                        try {
-                            categoryColor = Color.parseColor(colorPair.colorDark);
-                        } catch (IllegalArgumentException ignored) {}
+                        try { categoryColor = Color.parseColor(colorPair.colorDark); }
+                        catch (IllegalArgumentException ignored) {}
                     }
                 }
             } else if (isEvent) {
@@ -114,15 +111,15 @@ public class ItemDetailsBottomSheetFragment extends BottomSheetDialogFragment {
                 if (event != null) {
                     title = event.title;
                     description = event.description;
+                    isRecurringEvent = (event.recurrenceType != 0); // 🆕 запоминаем
 
                     Category category = db.categoryDao().getCategoryById(event.categoryId);
                     if (category != null) {
                         categoryName = category.name;
                         ColorPair colorPair = db.colorPairDao().getColorPairById(category.colorPairId);
                         if (colorPair != null) {
-                            try {
-                                categoryColor = Color.parseColor(colorPair.colorDark);
-                            } catch (IllegalArgumentException ignored) {}
+                            try { categoryColor = Color.parseColor(colorPair.colorDark); }
+                            catch (IllegalArgumentException ignored) {}
                         }
                     }
                 }
@@ -137,9 +134,8 @@ public class ItemDetailsBottomSheetFragment extends BottomSheetDialogFragment {
                         categoryName = category.name;
                         ColorPair colorPair = db.colorPairDao().getColorPairById(category.colorPairId);
                         if (colorPair != null) {
-                            try {
-                                categoryColor = Color.parseColor(colorPair.colorDark);
-                            } catch (IllegalArgumentException ignored) {}
+                            try { categoryColor = Color.parseColor(colorPair.colorDark); }
+                            catch (IllegalArgumentException ignored) {}
                         }
                     }
                 }
@@ -188,7 +184,6 @@ public class ItemDetailsBottomSheetFragment extends BottomSheetDialogFragment {
             dismiss();
         });
 
-        // Кнопка «Открыть» — переход на обзор категории
         btnOpen.setOnClickListener(v -> {
             Intent intent = new Intent(requireContext(), CategoryOverviewActivity.class);
             intent.putExtra("CATEGORY_ID", itemId);
@@ -202,73 +197,128 @@ public class ItemDetailsBottomSheetFragment extends BottomSheetDialogFragment {
     }
 
     private void showDeleteConfirmationDialog() {
-        // Системную категорию "Без категории" (id=1) удалять нельзя
         if (isCategory && itemId == 1L) {
             Toast.makeText(requireContext(), "Категорию «Без категории» удалить нельзя", Toast.LENGTH_SHORT).show();
             return;
         }
 
-        String title = isCategory ? "Удалить категорию?" : (isEvent ? "Удалить событие?" : "Удалить задачу?");
-        String message;
-
         if (isCategory) {
-            message = "Задачи и события с этой категорией будут перемещены в 'Без категории'. Действие необратимо.";
-        } else {
-            message = isEvent
-                    ? "Событие будет удалено без возможности восстановления."
-                    : "Задача будет удалена без возможности восстановления.";
-        }
+            new androidx.appcompat.app.AlertDialog.Builder(requireContext())
+                    .setTitle("Удалить категорию?")
+                    .setMessage("Задачи и события с этой категорией будут перемещены в «Без категории». Действие необратимо.")
+                    .setPositiveButton("Удалить", (dialog, which) -> deleteCategory())
+                    .setNegativeButton("Отмена", (dialog, which) -> dialog.dismiss())
+                    .setCancelable(true)
+                    .show();
+        } else if (isEvent) {
+            // 🆕 Используем поле isRecurringEvent вместо запроса к БД
+            boolean hasDisplayDate = (displayDate != -1L);
 
-        new androidx.appcompat.app.AlertDialog.Builder(requireContext())
-                .setTitle(title)
-                .setMessage(message)
-                .setPositiveButton("Удалить", (dialog, which) -> deleteFromDb())
-                .setNegativeButton("Отмена", (dialog, which) -> dialog.dismiss())
-                .setCancelable(true)
-                .show();
+            if (isRecurringEvent && hasDisplayDate) {
+                new androidx.appcompat.app.AlertDialog.Builder(requireContext())
+                        .setTitle("Удалить событие?")
+                        .setMessage("Что именно удалить?")
+                        .setPositiveButton("Удалить только это", (dialog, which) -> deleteSingleOccurrence())
+                        .setNeutralButton("Удалить все", (dialog, which) -> deleteAllEvents())
+                        .setNegativeButton("Отмена", (dialog, which) -> dialog.dismiss())
+                        .setCancelable(true)
+                        .show();
+            } else {
+                new androidx.appcompat.app.AlertDialog.Builder(requireContext())
+                        .setTitle("Удалить событие?")
+                        .setMessage("Событие будет удалено без возможности восстановления.")
+                        .setPositiveButton("Удалить", (dialog, which) -> deleteAllEvents())
+                        .setNegativeButton("Отмена", (dialog, which) -> dialog.dismiss())
+                        .setCancelable(true)
+                        .show();
+            }
+        } else {
+            new androidx.appcompat.app.AlertDialog.Builder(requireContext())
+                    .setTitle("Удалить задачу?")
+                    .setMessage("Задача будет удалена без возможности восстановления.")
+                    .setPositiveButton("Удалить", (dialog, which) -> deleteTask())
+                    .setNegativeButton("Отмена", (dialog, which) -> dialog.dismiss())
+                    .setCancelable(true)
+                    .show();
+        }
     }
 
-    private void deleteFromDb() {
-        // Двойная защита: системную категорию "Без категории" (id=1) удалять нельзя
-        if (isCategory && itemId == 1L) return;
+    private void deleteSingleOccurrence() {
+        if (displayDate == -1L) return;
 
         AppDatabase db = AppDatabase.getInstance(requireContext().getApplicationContext());
         executor.execute(() -> {
-            if (isCategory) {
-                // Сбрасываем categoryId на 1 у задач и событий с этой категорией (SQL-фильтрация)
-                List<Task> tasks = db.taskDao().getTasksByCategoryId(itemId);
-                for (Task task : tasks) {
-                    task.categoryId = 1;
-                    db.taskDao().updateTask(task);
-                }
+            EventException exception = new EventException(itemId, displayDate);
+            db.eventExceptionDao().insertException(exception);
 
-                List<Event> events = db.eventDao().getEventsByCategoryId(itemId);
-                for (Event event : events) {
-                    event.categoryId = 1;
-                    db.eventDao().updateEvent(event);
-                }
+            if (!isAdded()) return;
+            requireActivity().runOnUiThread(() -> {
+                Toast.makeText(requireContext(), "Это вхождение удалено", Toast.LENGTH_SHORT).show();
+                getParentFragmentManager().setFragmentResult("REQUEST_REFRESH", new Bundle());
+                dismiss();
+            });
+        });
+    }
 
-                Category categoryToDelete = db.categoryDao().getCategoryById(itemId);
-                if (categoryToDelete != null) {
-                    db.categoryDao().deleteCategory(categoryToDelete);
-                }
-            } else if (isEvent) {
-                Event eventToDelete = db.eventDao().getEventById(itemId);
-                if (eventToDelete != null) {
-                    db.eventDao().deleteEvent(eventToDelete);
-                }
-            } else {
-                Task taskToDelete = db.taskDao().getTaskById(itemId);
-                if (taskToDelete != null) {
-                    db.taskDao().deleteTask(taskToDelete);
-                }
+    private void deleteAllEvents() {
+        AppDatabase db = AppDatabase.getInstance(requireContext().getApplicationContext());
+        executor.execute(() -> {
+            Event eventToDelete = db.eventDao().getEventById(itemId);
+            if (eventToDelete != null) {
+                db.eventDao().deleteEvent(eventToDelete);
             }
 
             if (!isAdded()) return;
             requireActivity().runOnUiThread(() -> {
-                if (!isAdded()) return;
-                String msg = isCategory ? "Категория удалена" : (isEvent ? "Событие удалено" : "Задача удалена");
-                Toast.makeText(requireContext(), msg, Toast.LENGTH_SHORT).show();
+                Toast.makeText(requireContext(), "Событие удалено", Toast.LENGTH_SHORT).show();
+                getParentFragmentManager().setFragmentResult("REQUEST_REFRESH", new Bundle());
+                dismiss();
+            });
+        });
+    }
+
+    private void deleteCategory() {
+        if (itemId == 1L) return;
+
+        AppDatabase db = AppDatabase.getInstance(requireContext().getApplicationContext());
+        executor.execute(() -> {
+            List<Task> tasks = db.taskDao().getTasksByCategoryId(itemId);
+            for (Task task : tasks) {
+                task.categoryId = 1;
+                db.taskDao().updateTask(task);
+            }
+
+            List<Event> events = db.eventDao().getEventsByCategoryId(itemId);
+            for (Event event : events) {
+                event.categoryId = 1;
+                db.eventDao().updateEvent(event);
+            }
+
+            Category categoryToDelete = db.categoryDao().getCategoryById(itemId);
+            if (categoryToDelete != null) {
+                db.categoryDao().deleteCategory(categoryToDelete);
+            }
+
+            if (!isAdded()) return;
+            requireActivity().runOnUiThread(() -> {
+                Toast.makeText(requireContext(), "Категория удалена", Toast.LENGTH_SHORT).show();
+                getParentFragmentManager().setFragmentResult("REQUEST_REFRESH", new Bundle());
+                dismiss();
+            });
+        });
+    }
+
+    private void deleteTask() {
+        AppDatabase db = AppDatabase.getInstance(requireContext().getApplicationContext());
+        executor.execute(() -> {
+            Task taskToDelete = db.taskDao().getTaskById(itemId);
+            if (taskToDelete != null) {
+                db.taskDao().deleteTask(taskToDelete);
+            }
+
+            if (!isAdded()) return;
+            requireActivity().runOnUiThread(() -> {
+                Toast.makeText(requireContext(), "Задача удалена", Toast.LENGTH_SHORT).show();
                 getParentFragmentManager().setFragmentResult("REQUEST_REFRESH", new Bundle());
                 dismiss();
             });

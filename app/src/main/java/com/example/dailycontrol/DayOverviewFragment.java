@@ -24,8 +24,9 @@ import androidx.fragment.app.Fragment;
 import com.example.dailycontrol.data.AppDatabase;
 import com.example.dailycontrol.data.Category;
 import com.example.dailycontrol.data.ColorPair;
-import com.example.dailycontrol.data.Task;
 import com.example.dailycontrol.data.Event;
+import com.example.dailycontrol.data.EventException;
+import com.example.dailycontrol.data.Task;
 import com.google.android.material.card.MaterialCardView;
 
 import java.text.SimpleDateFormat;
@@ -233,7 +234,7 @@ public class DayOverviewFragment extends Fragment {
             List<Task> completedForDay = db.taskDao().getCompletedForDay(dateInMillis);
             List<Task> deadlines = db.taskDao().getDeadlinesForDay(dateInMillis, todayMidnight);
 
-            // 🆕 Запрашиваем события (все, что начались до этого дня включительно)
+            // Запрашиваем события (все, что начались до этого дня включительно)
             List<Event> allEvents = db.eventDao().getEventsUpToDate(dateInMillis);
 
             List<SectionData> sections = new ArrayList<>();
@@ -384,7 +385,7 @@ public class DayOverviewFragment extends Fragment {
             // Название
             ((TextView) card.findViewById(R.id.tvEventTitle)).setText(data.event.title);
 
-            // 🆕 Выводим время начала (tvStartTime) и окончания (tvEndTime)
+            // Выводим время начала (tvStartTime) и окончания (tvEndTime)
             TextView tvStart = card.findViewById(R.id.tvStartTime);
             TextView tvEnd = card.findViewById(R.id.tvEndTime);
 
@@ -396,7 +397,7 @@ public class DayOverviewFragment extends Fragment {
             tvCat.setText(data.catName);
             tvCat.setTextColor(data.catColor);
 
-            card.setOnClickListener(v -> openEditEvent(data.event.id));
+            card.setOnClickListener(v -> openEditEvent(data.event.id, data.displayDate));
             return card;
         }
 
@@ -409,7 +410,7 @@ public class DayOverviewFragment extends Fragment {
             tvCat.setText(data.catName);
             tvCat.setTextColor(data.catColor);
 
-            card.setOnClickListener(v -> openEditEvent(data.event.id));
+            card.setOnClickListener(v -> openEditEvent(data.event.id, data.displayDate));
             return card;
         }
 
@@ -552,9 +553,10 @@ public class DayOverviewFragment extends Fragment {
     }
 
     // Открытие промежуточного экрана перед редактированием события
-    private void openEditEvent(long eventId) {
+    // 🆕 Передаём дату вхождения, чтобы шторка могла предложить "Удалить только это"
+    private void openEditEvent(long eventId, long displayDate) {
         ItemDetailsBottomSheetFragment sheet =
-                ItemDetailsBottomSheetFragment.newInstance(eventId, true);
+                ItemDetailsBottomSheetFragment.newInstance(eventId, true, false, displayDate);
         sheet.show(getParentFragmentManager(), "ItemDetailsBottomSheet");
     }
 
@@ -607,8 +609,14 @@ public class DayOverviewFragment extends Fragment {
         return c.getTimeInMillis();
     }
 
-    // Проверка, попадает ли событие на выбранный день (с учетом повторений)
+    // Проверка, попадает ли событие на выбранный день (с учетом повторений и исключений)
     private boolean isEventHappeningOn(Event event, long targetDateMillis) {
+        // 🆕 Сначала проверяем исключения — если эта дата в списке исключений, событие не показываем
+        List<EventException> exceptions = db.eventExceptionDao().getExceptionsForEvent(event.id);
+        for (EventException ex : exceptions) {
+            if (ex.exceptionDate == targetDateMillis) return false;
+        }
+
         if (event.recurrenceType == 0) return event.eventDate == targetDateMillis;
 
         Calendar startCal = Calendar.getInstance();

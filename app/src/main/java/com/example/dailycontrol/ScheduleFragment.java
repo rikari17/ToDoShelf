@@ -18,6 +18,7 @@ import android.util.TypedValue;
 import androidx.core.content.ContextCompat;
 import com.example.dailycontrol.data.AppDatabase;
 import com.example.dailycontrol.data.Event;
+import com.example.dailycontrol.data.EventException;
 import com.example.dailycontrol.data.Category;
 import com.example.dailycontrol.data.ColorPair;
 import java.util.List;
@@ -310,7 +311,6 @@ public class ScheduleFragment extends Fragment {
             long endOfWeek = startOfWeek + (7 * 24 * 60 * 60 * 1000);
             List<Event> allEvents = db.eventDao().getEventsUpToDate(endOfWeek);
 
-            // Очищаем старые события в UI потоке
             // Очищаем старые события в UI потоке, но сохраняем линию и шарик времени
             if (!isAdded()) return;
             requireActivity().runOnUiThread(() -> {
@@ -333,12 +333,13 @@ public class ScheduleFragment extends Fragment {
 
                 // Ищем события для этого дня
                 for (Event event : allEvents) {
-                    // Проверяем, попадает ли событие на этот день (учитывая повторения)
+                    // Проверяем, попадает ли событие на этот день (учитывая повторения и исключения)
                     if (isEventHappeningOn(event, currentDayMillis)) {
-                        // Сразу отрисовываем в UI-потоке
+                        // 🆕 Передаём дату вхождения, чтобы шторка могла предложить "Удалить только это"
                         final int finalDayIndex = dayIndex;
+                        final long finalEventDate = currentDayMillis;
                         requireActivity().runOnUiThread(() -> {
-                            drawEventOnGrid(event, finalDayIndex);
+                            drawEventOnGrid(event, finalDayIndex, finalEventDate);
                         });
                     }
                 }
@@ -347,6 +348,12 @@ public class ScheduleFragment extends Fragment {
     }
 
     private boolean isEventHappeningOn(Event event, long targetDateMillis) {
+        // 🆕 Сначала проверяем исключения — если эта дата в списке исключений, событие не показываем
+        List<EventException> exceptions = db.eventExceptionDao().getExceptionsForEvent(event.id);
+        for (EventException ex : exceptions) {
+            if (ex.exceptionDate == targetDateMillis) return false;
+        }
+
         if (event.recurrenceType == 0) return event.eventDate == targetDateMillis;
 
         Calendar startCal = Calendar.getInstance();
@@ -369,8 +376,8 @@ public class ScheduleFragment extends Fragment {
         }
     }
 
-    // Отрисовка блоков
-    private void drawEventOnGrid(Event event, int dayColumn) {
+    // 🆕 Отрисовка блоков — добавлен параметр eventDate (дата вхождения)
+    private void drawEventOnGrid(Event event, int dayColumn, long eventDate) {
         if (!event.hasTime || event.startTime == null || event.endTime == null) return;
 
         try {
@@ -436,10 +443,10 @@ public class ScheduleFragment extends Fragment {
                 });
             });
 
+            // 🆕 Передаём дату вхождения в шторку, чтобы работал трёхкнопочный диалог
             eventView.setOnClickListener(v -> {
-                // Промежуточный экран с информацией о событии перед редактированием
                 ItemDetailsBottomSheetFragment sheet =
-                        ItemDetailsBottomSheetFragment.newInstance(event.id, true);
+                        ItemDetailsBottomSheetFragment.newInstance(event.id, true, false, eventDate);
                 sheet.show(getParentFragmentManager(), "ItemDetailsBottomSheet");
             });
 
